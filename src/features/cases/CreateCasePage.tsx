@@ -1,12 +1,31 @@
 import { ChangeEvent, FormEvent, useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Camera, Save, Trash2 } from 'lucide-react';
+import { ArrowLeft, Camera, Save, Send, Trash2 } from 'lucide-react';
 import { z } from 'zod';
 import { apiFetch } from '../../shared/api/http';
 import { OFFENSE_CATALOG } from '../../shared/constants/domain';
 import { hasPermission } from '../../shared/constants/permissions';
+import { useToast } from '../../shared/components/ToastContext';
 import { toDateTimeLocalValue } from '../../shared/utils/format';
+
+const VEHICLE_TYPE_PRESETS = [
+  'รถยนต์นั่งส่วนบุคคลไม่เกิน 7 คน',
+  'รถจักรยานยนต์ส่วนบุคคล',
+  'รถกระบะบรรทุกส่วนบุคคล',
+  'รถบรรทุก',
+  'รถตู้โดยสาร',
+];
+
+function isValidThaiNationalIdChecksum(id: string): boolean {
+  if (!/^\d{13}$/.test(id)) return false;
+  let sum = 0;
+  for (let i = 0; i < 12; i++) {
+    sum += Number(id[i]) * (13 - i);
+  }
+  const checkDigit = (11 - (sum % 11)) % 10;
+  return checkDigit === Number(id[12]);
+}
 import {
   FineCaseDetail,
   OffenseCatalogItem,
@@ -15,28 +34,31 @@ import {
 import { useAuth } from '../auth/AuthContext';
 
 const createCaseSchema = z.object({
-  ptmTicketNo: z.string().optional(),
+  ptmTicketNo: z.string().trim().optional(),
   ticketType: z.enum(['ON_SITE', 'POSTAL_CAMERA']),
-  offenseCode: z.string().min(1, 'กรุณาเลือกรหัสฐานความผิด'),
-  offenseTitle: z.string().min(1, 'กรุณาระบุฐานความผิด'),
-  offenseLawSection: z.string().min(1, 'กรุณาระบุมาตรากฎหมาย'),
-  licensePlate: z.string().min(2, 'กรุณาระบุหมายเลขทะเบียนรถ'),
-  vehicleType: z.string().min(1),
-  incidentAt: z.string().min(1, 'กรุณาระบุวันเวลาที่เกิดเหตุ'),
-  location: z.string().min(3, 'กรุณาระบุสถานที่เกิดเหตุ'),
+  offenseCode: z.string().trim().min(1, 'กรุณาเลือกรหัสฐานความผิด'),
+  offenseTitle: z.string().trim().min(1, 'กรุณาระบุฐานความผิด'),
+  offenseLawSection: z.string().trim().min(1, 'กรุณาระบุมาตรากฎหมาย'),
+  licensePlate: z.string().trim().min(2, 'กรุณาระบุหมายเลขทะเบียนรถ'),
+  vehicleType: z.string().trim().min(1, 'กรุณาระบุประเภทยานพาหนะ'),
+  incidentAt: z.string().trim().min(1, 'กรุณาระบุวันเวลาที่เกิดเหตุ'),
+  location: z.string().trim().min(3, 'กรุณาระบุสถานที่เกิดเหตุ'),
   fineAmount: z.number().min(100, 'ค่าปรับขั้นต่ำ 100 บาท').max(100000),
   accusedNationalId: z
     .string()
+    .trim()
     .regex(/^\d{13}$/, 'เลขบัตรประจำตัวประชาชนต้องเป็นตัวเลข 13 หลัก'),
-  accusedFullName: z.string().min(2, 'กรุณาระบุชื่อ-นามสกุลผู้ถูกกล่าวหา'),
-  accusedAddress: z.string().min(5, 'กรุณาระบุที่อยู่สำหรับจัดส่งเอกสาร'),
-  accusedPhone: z.string().optional(),
+  accusedFullName: z.string().trim().min(2, 'กรุณาระบุชื่อ-นามสกุลผู้ถูกกล่าวหา'),
+  accusedAddress: z.string().trim().min(5, 'กรุณาระบุที่อยู่สำหรับจัดส่งเอกสาร'),
+  accusedPhone: z.string().trim().optional(),
 });
 
 export function CreateCasePage() {
   const { user } = useAuth();
+  const { showToast } = useToast();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const submitModeRef = useRef<'DRAFT' | 'ISSUE_NOTICE'>('DRAFT');
 
   const { data: dynamicOffenses } = useQuery({
     queryKey: ['offense-catalog'],
@@ -123,7 +145,13 @@ export function CreateCasePage() {
   };
 
   const mutation = useMutation({
-    mutationFn: async (payload: z.infer<typeof createCaseSchema>) => {
+    mutationFn: async ({
+      payload,
+      issueNoticeImmediately,
+    }: {
+      payload: z.infer<typeof createCaseSchema>;
+      issueNoticeImmediately: boolean;
+    }): Promise<{ fineCase: FineCaseDetail; partialWarning?: string }> => {
       const created = await apiFetch<FineCaseDetail>('/cases', {
         method: 'POST',
         body: JSON.stringify({
@@ -132,29 +160,76 @@ export function CreateCasePage() {
         }),
       });
 
+      const warnings: string[] = [];
+      let latest = created;
+
       if (evidenceFiles.length > 0) {
-        const formData = new FormData();
-        evidenceFiles.forEach((item) => formData.append('files', item.file));
-        if (evidenceCaption.trim()) {
-          formData.append('caption', evidenceCaption.trim());
-        }
-        if (evidenceCapturedAt) {
-          formData.append(
-            'capturedAt',
-            new Date(evidenceCapturedAt).toISOString(),
+        try {
+          const formData = new FormData();
+          evidenceFiles.forEach((item) => formData.append('files', item.file));
+          if (evidenceCaption.trim()) {
+            formData.append('caption', evidenceCaption.trim());
+          }
+          if (evidenceCapturedAt) {
+            formData.append(
+              'capturedAt',
+              new Date(evidenceCapturedAt).toISOString(),
+            );
+          }
+          latest = await apiFetch<FineCaseDetail>(
+            `/cases/${created.id}/evidences`,
+            {
+              method: 'POST',
+              body: formData,
+            },
+          );
+        } catch (err) {
+          warnings.push(
+            `อัปโหลดรูปภาพไม่สำเร็จ (${err instanceof Error ? err.message : 'กรุณาแนบเพิ่มเติมในหน้าสำนวน'})`,
           );
         }
-        await apiFetch<FineCaseDetail>(`/cases/${created.id}/evidences`, {
-          method: 'POST',
-          body: formData,
-        });
       }
 
-      return created;
+      if (issueNoticeImmediately) {
+        try {
+          latest = await apiFetch<FineCaseDetail>(
+            `/cases/${created.id}/issue-notice`,
+            {
+              method: 'POST',
+              body: JSON.stringify({ explanationDays: 30 }),
+            },
+          );
+        } catch (err) {
+          warnings.push(
+            `ยังไม่ได้ออก พหน.1 (${err instanceof Error ? err.message : 'กรุณากดออก พหน.1 ในหน้าสำนวน'})`,
+          );
+        }
+      }
+
+      return {
+        fineCase: latest,
+        partialWarning: warnings.length > 0 ? warnings.join(' • ') : undefined,
+      };
     },
-    onSuccess: (created) => {
+    onSuccess: ({ fineCase: created, partialWarning }, vars) => {
       queryClient.invalidateQueries({ queryKey: ['cases'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
+      queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      if (partialWarning) {
+        showToast({
+          type: 'info',
+          title: `สร้างร่างสำนวน ${created.caseNumber} แล้ว แต่มีขั้นตอนที่ยังไม่สมบูรณ์`,
+          description: partialWarning,
+          durationMs: 7000,
+        });
+      } else {
+        showToast({
+          type: 'success',
+          title: vars.issueNoticeImmediately
+            ? `สร้างสำนวน ${created.caseNumber} และออก พหน.1 เรียบร้อยแล้ว`
+            : `บันทึกร่างสำนวน ${created.caseNumber} เรียบร้อยแล้ว`,
+        });
+      }
       navigate(`/cases/${created.id}`);
     },
     onError: (err) => {
@@ -185,7 +260,10 @@ export function CreateCasePage() {
       setError(parsed.error.errors[0]?.message || 'ข้อมูลไม่ถูกต้อง');
       return;
     }
-    mutation.mutate(parsed.data);
+    mutation.mutate({
+      payload: parsed.data,
+      issueNoticeImmediately: submitModeRef.current === 'ISSUE_NOTICE',
+    });
   };
 
   if (!hasPermission(user?.role, 'CASE_CREATE')) {
@@ -326,6 +404,22 @@ export function CreateCasePage() {
                 placeholder="เช่น รถยนต์นั่งส่วนบุคคล, รถจักรยานยนต์, รถกระบะ"
                 className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
               />
+              <div className="mt-1.5 flex flex-wrap gap-1">
+                {VEHICLE_TYPE_PRESETS.map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setForm({ ...form, vehicleType: preset })}
+                    className={`rounded border px-2 py-0.5 text-[11px] transition ${
+                      form.vehicleType === preset
+                        ? 'border-police-900 bg-police-900 text-white'
+                        : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-police-900'
+                    }`}
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-700">
@@ -397,6 +491,19 @@ export function CreateCasePage() {
                 placeholder="ตัวเลข 13 หลัก ไม่ต้องใส่ขีด"
                 className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm"
               />
+              {form.accusedNationalId.length === 13 && (
+                <div
+                  className={`mt-1 text-[11px] ${
+                    isValidThaiNationalIdChecksum(form.accusedNationalId)
+                      ? 'text-emerald-700'
+                      : 'text-amber-700'
+                  }`}
+                >
+                  {isValidThaiNationalIdChecksum(form.accusedNationalId)
+                    ? '✓ เลขประจำตัวประชาชนผ่านการตรวจสอบ Checksum 13 หลัก'
+                    : 'หมายเหตุ: เลขหลักตรวจสอบ (Mod-11) ไม่ตรงรูปแบบบัตร ปชช. ไทย (ยังบันทึกได้หากเป็นข้อมูลทดสอบ)'}
+                </div>
+              )}
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-700">
@@ -520,7 +627,7 @@ export function CreateCasePage() {
           </div>
         </section>
 
-        <div className="flex justify-end gap-3">
+        <div className="flex flex-wrap justify-end gap-3">
           <Link
             to="/cases"
             className="rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
@@ -530,11 +637,31 @@ export function CreateCasePage() {
           <button
             type="submit"
             disabled={mutation.isPending}
-            className="inline-flex items-center gap-2 rounded-lg bg-police-900 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-police-800 disabled:opacity-60"
+            onClick={() => {
+              submitModeRef.current = 'DRAFT';
+            }}
+            className="inline-flex items-center gap-2 rounded-lg border border-police-900 bg-white px-5 py-2.5 text-sm font-semibold text-police-900 transition hover:bg-slate-50 disabled:opacity-60"
           >
             <Save className="h-4 w-4" />
-            {mutation.isPending ? 'กำลังบันทึก...' : 'บันทึกร่างสำนวน'}
+            {mutation.isPending && submitModeRef.current === 'DRAFT'
+              ? 'กำลังบันทึก...'
+              : 'บันทึกร่างสำนวน'}
           </button>
+          {hasPermission(user?.role, 'NOTICE_ISSUE') && (
+            <button
+              type="submit"
+              disabled={mutation.isPending}
+              onClick={() => {
+                submitModeRef.current = 'ISSUE_NOTICE';
+              }}
+              className="inline-flex items-center gap-2 rounded-lg bg-police-900 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-police-950 disabled:opacity-60"
+            >
+              <Send className="h-4 w-4" />
+              {mutation.isPending && submitModeRef.current === 'ISSUE_NOTICE'
+                ? 'กำลังบันทึกและออก พหน.1...'
+                : 'บันทึกและออก พหน.1 ทันที'}
+            </button>
+          )}
         </div>
       </form>
     </div>

@@ -33,6 +33,7 @@ export function EvidenceGallerySection({
   );
   const [localError, setLocalError] = useState<string | null>(null);
   const [lightboxItem, setLightboxItem] = useState<CaseEvidence | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<CaseEvidence | null>(null);
 
   const uploadMutation = useMutation({
     mutationFn: async () => {
@@ -76,6 +77,7 @@ export function EvidenceGallerySection({
       queryClient.setQueryData(['case-detail', fineCase.id], updated);
       queryClient.invalidateQueries({ queryKey: ['cases'] });
       setLightboxItem(null);
+      setDeleteTarget(null);
     },
     onError: (err) => {
       setLocalError(err instanceof Error ? err.message : 'ไม่สามารถลบรูปภาพได้');
@@ -257,15 +259,11 @@ export function EvidenceGallerySection({
                     <span>
                       {formatKb(ev.fileSize)} • บันทึก {formatThaiDateTime(ev.uploadedAt)}
                     </span>
-                    {canDelete && (
+                    {canDelete && ev.source !== 'CITIZEN_EXPLANATION' && (
                       <button
                         type="button"
                         disabled={deleteMutation.isPending}
-                        onClick={() => {
-                          if (window.confirm('ยืนยันลบรูปภาพหลักฐานนี้?')) {
-                            deleteMutation.mutate(ev.id);
-                          }
-                        }}
+                        onClick={() => setDeleteTarget(ev)}
                         className="rounded p-1 text-rose-600 hover:bg-rose-50"
                         aria-label={`ลบรูป ${ev.originalName}`}
                       >
@@ -274,7 +272,9 @@ export function EvidenceGallerySection({
                     )}
                   </div>
                   <div className="mt-0.5 text-[11px] text-slate-400">
-                    โดย {ev.uploadedBy.rank} {ev.uploadedBy.fullName}
+                    {ev.source === 'CITIZEN_EXPLANATION' || !ev.uploadedBy
+                      ? 'โดย ประชาชนผู้ถูกกล่าวหา (Citizen Portal)'
+                      : `โดย ${ev.uploadedBy.rank} ${ev.uploadedBy.fullName}`}
                   </div>
                 </div>
               </div>
@@ -317,10 +317,46 @@ export function EvidenceGallerySection({
                 </div>
               </div>
               <div>
-                อัปโหลดโดย {lightboxItem.uploadedBy.rank}{' '}
-                {lightboxItem.uploadedBy.fullName} เมื่อ{' '}
-                {formatThaiDateTime(lightboxItem.uploadedAt)}
+                {lightboxItem.source === 'CITIZEN_EXPLANATION' ||
+                !lightboxItem.uploadedBy
+                  ? 'อัปโหลดโดย ประชาชนผู้ถูกกล่าวหา (Citizen Portal)'
+                  : `อัปโหลดโดย ${lightboxItem.uploadedBy.rank} ${lightboxItem.uploadedBy.fullName}`}{' '}
+                เมื่อ {formatThaiDateTime(lightboxItem.uploadedAt)}
               </div>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* Styled Delete Confirmation Modal (replaces window.confirm) */}
+      <Modal
+        open={deleteTarget !== null}
+        onClose={() => setDeleteTarget(null)}
+        title="ยืนยันการลบรูปภาพหลักฐาน"
+      >
+        {deleteTarget && (
+          <div className="space-y-4">
+            <p className="text-sm text-slate-700">
+              ต้องการลบรูปภาพหลักฐาน{' '}
+              <strong>{deleteTarget.caption || 'ภาพถ่ายประกอบความผิด'}</strong>{' '}
+              ออกจากสำนวนใช่หรือไม่?
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-medium text-slate-700"
+              >
+                ยกเลิก
+              </button>
+              <button
+                type="button"
+                disabled={deleteMutation.isPending}
+                onClick={() => deleteMutation.mutate(deleteTarget.id)}
+                className="rounded-lg bg-rose-700 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-800 disabled:opacity-60"
+              >
+                {deleteMutation.isPending ? 'กำลังลบ...' : 'ยืนยันลบรูปภาพ'}
+              </button>
             </div>
           </div>
         )}

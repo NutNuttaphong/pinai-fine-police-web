@@ -19,6 +19,9 @@ import {
 import { ROLE_LABELS } from '../../shared/constants/domain';
 import { hasPermission } from '../../shared/constants/permissions';
 import { Modal } from '../../shared/components/Modal';
+import { TablePagination } from '../../shared/components/TablePagination';
+import { useToast } from '../../shared/components/ToastContext';
+import { useDebounce } from '../../shared/hooks/useDebounce';
 import { useAuth } from '../auth/AuthContext';
 
 const ALL_ROLES: UserRole[] = [
@@ -61,13 +64,18 @@ const updateUserSchema = z.object({
 
 export function UsersPage() {
   const { user: currentUser } = useAuth();
+  const { showToast } = useToast();
   const queryClient = useQueryClient();
   const isAdmin = hasPermission(currentUser?.role, 'USER_MANAGE');
+  const canViewUsers = hasPermission(currentUser?.role, 'USER_VIEW');
 
-  // Filters
+  // Filters & Pagination
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebounce(search.trim(), 300);
   const [stationFilter, setStationFilter] = useState('');
   const [roleFilter, setRoleFilter] = useState<'' | UserRole>('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   // Form modal state
   const [formOpen, setFormOpen] = useState(false);
@@ -93,21 +101,23 @@ export function UsersPage() {
   const [pageFeedback, setPageFeedback] = useState<string | null>(null);
 
   const queryParams = new URLSearchParams();
-  if (search.trim()) queryParams.set('search', search.trim());
+  if (debouncedSearch) queryParams.set('search', debouncedSearch);
   if (isAdmin && stationFilter) queryParams.set('stationId', stationFilter);
   if (roleFilter) queryParams.set('role', roleFilter);
 
   const { data: users, isLoading, error } = useQuery({
-    queryKey: ['users-directory', search, stationFilter, roleFilter],
+    queryKey: ['users-directory', debouncedSearch, stationFilter, roleFilter],
     queryFn: () => {
       const qs = queryParams.toString();
       return apiFetch<OfficerDirectoryItem[]>(qs ? `/users?${qs}` : '/users');
     },
+    enabled: canViewUsers,
   });
 
   const { data: stations } = useQuery({
     queryKey: ['police-stations'],
     queryFn: () => apiFetch<PoliceStation[]>('/users/stations'),
+    enabled: canViewUsers,
   });
 
   const createMutation = useMutation({
@@ -121,6 +131,10 @@ export function UsersPage() {
       setFormOpen(false);
       setFormError(null);
       setPageFeedback(`เพิ่มบัญชีเจ้าหน้าที่ ${created.officerCode} เรียบร้อยแล้ว`);
+      showToast({
+        type: 'success',
+        title: `เพิ่มบัญชีเจ้าหน้าที่ ${created.officerCode} เรียบร้อยแล้ว`,
+      });
     },
     onError: (err) => {
       setFormError(
@@ -147,6 +161,10 @@ export function UsersPage() {
       setEditingUser(null);
       setFormError(null);
       setPageFeedback(`อัปเดตข้อมูลเจ้าหน้าที่ ${updated.officerCode} เรียบร้อยแล้ว`);
+      showToast({
+        type: 'success',
+        title: `อัปเดตข้อมูลเจ้าหน้าที่ ${updated.officerCode} เรียบร้อยแล้ว`,
+      });
     },
     onError: (err) => {
       setFormError(
@@ -165,6 +183,10 @@ export function UsersPage() {
       setPageFeedback(
         `ลบบัญชีเจ้าหน้าที่ ${deleteTarget?.officerCode ?? ''} เรียบร้อยแล้ว`,
       );
+      showToast({
+        type: 'success',
+        title: `ลบบัญชีเจ้าหน้าที่ ${deleteTarget?.officerCode ?? ''} เรียบร้อยแล้ว`,
+      });
       setDeleteTarget(null);
       setDeleteError(null);
     },
@@ -255,7 +277,7 @@ export function UsersPage() {
     });
   };
 
-  if (error) {
+  if (!canViewUsers || error) {
     return (
       <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
         เฉพาะหัวหน้างานจราจร ผู้กำกับการสถานี หรือผู้ดูแลระบบส่วนกลางเท่านั้นที่สามารถเข้าถึงเมนูนี้ได้
@@ -266,16 +288,19 @@ export function UsersPage() {
   return (
     <div className="space-y-5">
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-        <div>
-          <h1 className="flex items-center gap-2 text-xl font-bold text-police-900">
-            <ShieldCheck className="h-6 w-6 text-police-700" />
-            ทะเบียนเจ้าหน้าที่และสิทธิ์การใช้งาน (RBAC)
-          </h1>
-          <p className="mt-1 text-sm text-slate-500">
-            {isAdmin
-              ? 'ผู้ดูแลระบบส่วนกลางสามารถเพิ่ม แก้ไข ระงับสิทธิ์ และลบบัญชีผู้ใช้งานภายในทุกสถานีตำรวจ'
-              : 'รายชื่อผู้มีสิทธิ์เข้าถึงระบบภายในสถานีตำรวจของท่าน (Station-level Data Isolation)'}
-          </p>
+        <div className="flex items-center gap-3">
+          <div className="h-11 w-1.5 shrink-0 bg-police-900" />
+          <div>
+            <h1 className="flex items-center gap-2 text-xl font-bold text-black">
+              <ShieldCheck className="h-5 w-5 text-police-900" />
+              ทะเบียนเจ้าหน้าที่และสิทธิ์การใช้งาน (RBAC)
+            </h1>
+            <p className="mt-0.5 text-sm text-slate-500">
+              {isAdmin
+                ? 'ผู้ดูแลระบบส่วนกลางสามารถเพิ่ม แก้ไข ระงับสิทธิ์ และลบบัญชีผู้ใช้งานภายในทุกสถานีตำรวจ'
+                : 'รายชื่อผู้มีสิทธิ์เข้าถึงระบบภายในสถานีตำรวจของท่าน (Station-level Data Isolation)'}
+            </p>
+          </div>
         </div>
 
         {isAdmin ? (
@@ -315,7 +340,10 @@ export function UsersPage() {
             <input
               type="text"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
               placeholder="ค้นหารหัสเจ้าหน้าที่, ยศ, ชื่อ-นามสกุล..."
               className="w-full rounded-lg border border-slate-300 py-2 pr-4 pl-10 text-sm focus:border-police-700 focus:outline-none"
             />
@@ -324,7 +352,10 @@ export function UsersPage() {
           {isAdmin && (
             <select
               value={stationFilter}
-              onChange={(e) => setStationFilter(e.target.value)}
+              onChange={(e) => {
+                setStationFilter(e.target.value);
+                setPage(1);
+              }}
               aria-label="กรองตามสถานีตำรวจ"
               className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700"
             >
@@ -339,7 +370,10 @@ export function UsersPage() {
 
           <select
             value={roleFilter}
-            onChange={(e) => setRoleFilter(e.target.value as '' | UserRole)}
+            onChange={(e) => {
+              setRoleFilter(e.target.value as '' | UserRole);
+              setPage(1);
+            }}
             aria-label="กรองตามบทบาท"
             className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700"
           >
@@ -353,185 +387,211 @@ export function UsersPage() {
         </div>
       </div>
 
-      {/* Directory Table */}
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[820px] text-left text-sm">
-            <thead className="border-b border-slate-200 bg-slate-50/90 text-xs text-slate-600">
-              <tr>
-                <th className="whitespace-nowrap px-5 py-3.5 font-semibold">
-                  รหัสเจ้าหน้าที่
-                </th>
-                <th className="whitespace-nowrap px-4 py-3.5 font-semibold">
-                  ยศ ชื่อ-นามสกุล
-                </th>
-                <th className="whitespace-nowrap px-4 py-3.5 font-semibold">
-                  บทบาท (RBAC)
-                </th>
-                <th className="whitespace-nowrap px-4 py-3.5 font-semibold">
-                  สถานีตำรวจ
-                </th>
-                <th className="whitespace-nowrap px-4 py-3.5 font-semibold">
-                  สถานะ
-                </th>
-                {isAdmin && (
-                  <th className="whitespace-nowrap px-5 py-3.5 text-right font-semibold">
-                    จัดการ
-                  </th>
-                )}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {isLoading ? (
-                <tr>
-                  <td
-                    colSpan={isAdmin ? 6 : 5}
-                    className="px-5 py-10 text-center text-slate-500"
-                  >
-                    กำลังโหลดรายชื่อเจ้าหน้าที่...
-                  </td>
-                </tr>
-              ) : !users || users.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={isAdmin ? 6 : 5}
-                    className="px-5 py-10 text-center text-slate-500"
-                  >
-                    ไม่พบรายชื่อเจ้าหน้าที่ที่ตรงกับเงื่อนไข
-                  </td>
-                </tr>
-              ) : (
-                users.map((u) => {
-                  const isSelf = u.id === currentUser?.id;
-                  const roleBadgeClass =
-                    u.role === 'ADMIN'
-                      ? 'border-purple-200 bg-purple-50 text-purple-800'
-                      : u.role === 'COMMANDER'
-                        ? 'border-rose-200 bg-rose-50 text-rose-800'
-                        : u.role === 'SUPERVISOR'
-                          ? 'border-indigo-200 bg-indigo-50 text-indigo-800'
-                          : u.role === 'FINANCE'
-                            ? 'border-amber-200 bg-amber-50 text-amber-800'
-                            : 'border-sky-200 bg-sky-50 text-sky-800';
-                  return (
-                    <tr
-                      key={u.id}
-                      className="align-middle transition hover:bg-sky-50/35"
-                    >
-                      <td className="whitespace-nowrap px-5 py-3.5">
-                        <div className="inline-flex items-center gap-2">
-                          <span className="font-mono text-xs font-semibold text-police-900">
-                            {u.officerCode}
-                          </span>
-                          {isSelf && (
-                            <span className="inline-flex whitespace-nowrap rounded-full bg-sky-100 px-2 py-0.5 text-[11px] font-semibold text-sky-800">
-                              บัญชีของคุณ
-                            </span>
-                          )}
-                        </div>
+      {/* Directory Table List + Pagination */}
+      {(() => {
+        const allUsers = users ?? [];
+        const totalUsers = allUsers.length;
+        const totalPages = Math.max(1, Math.ceil(totalUsers / pageSize));
+        const safePage = Math.min(page, totalPages);
+        const visibleUsers = allUsers.slice(
+          (safePage - 1) * pageSize,
+          safePage * pageSize,
+        );
+
+        return (
+          <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[840px] border-collapse text-left text-[13px]">
+                <thead className="border-b border-slate-200 bg-slate-100/90 text-[11px] font-semibold tracking-wide text-slate-600">
+                  <tr>
+                    <th className="w-11 px-3 py-3 text-center">#</th>
+                    <th className="whitespace-nowrap px-4 py-3">
+                      รหัสเจ้าหน้าที่
+                    </th>
+                    <th className="whitespace-nowrap px-4 py-3">
+                      ยศ ชื่อ-นามสกุล
+                    </th>
+                    <th className="whitespace-nowrap px-4 py-3">
+                      บทบาท (RBAC)
+                    </th>
+                    <th className="whitespace-nowrap px-4 py-3">
+                      สถานีตำรวจ
+                    </th>
+                    <th className="whitespace-nowrap px-4 py-3">สถานะ</th>
+                    {isAdmin && (
+                      <th className="whitespace-nowrap px-4 py-3 text-right">
+                        จัดการ
+                      </th>
+                    )}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {isLoading ? (
+                    <tr>
+                      <td
+                        colSpan={isAdmin ? 7 : 6}
+                        className="px-5 py-10 text-center text-sm text-slate-500"
+                      >
+                        กำลังโหลดรายชื่อเจ้าหน้าที่...
                       </td>
-                      <td className="whitespace-nowrap px-4 py-3.5 font-medium text-slate-900">
-                        {u.rank} {u.fullName}
+                    </tr>
+                  ) : visibleUsers.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={isAdmin ? 7 : 6}
+                        className="px-5 py-10 text-center text-sm text-slate-500"
+                      >
+                        ไม่พบรายชื่อเจ้าหน้าที่ที่ตรงกับเงื่อนไข
                       </td>
-                      <td className="whitespace-nowrap px-4 py-3.5">
-                        <span
-                          className={`inline-flex items-center whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-medium ${roleBadgeClass}`}
+                    </tr>
+                  ) : (
+                    visibleUsers.map((u, idx) => {
+                      const rowNo = (safePage - 1) * pageSize + idx + 1;
+                      const isSelf = u.id === currentUser?.id;
+                      const roleBadgeClass =
+                        u.role === 'ADMIN'
+                          ? 'border-purple-200 bg-purple-50 text-purple-800'
+                          : u.role === 'COMMANDER'
+                            ? 'border-rose-200 bg-rose-50 text-rose-800'
+                            : u.role === 'SUPERVISOR'
+                              ? 'border-indigo-200 bg-indigo-50 text-indigo-800'
+                              : u.role === 'FINANCE'
+                                ? 'border-amber-200 bg-amber-50 text-amber-800'
+                                : 'border-sky-200 bg-sky-50 text-sky-800';
+                      return (
+                        <tr
+                          key={u.id}
+                          className="align-middle odd:bg-white even:bg-slate-50/40 transition hover:bg-sky-50/55"
                         >
-                          {ROLE_LABELS[u.role]}
-                        </span>
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3.5">
-                        <div className="font-medium text-slate-800">
-                          {u.station.name}
-                        </div>
-                        <div className="text-xs text-slate-500">
-                          {u.station.province}
-                        </div>
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3.5">
-                        <span
-                          className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-medium ${
-                            u.isActive
-                              ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                              : 'border-rose-200 bg-rose-50 text-rose-700'
-                          }`}
-                        >
-                          <span
-                            className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                              u.isActive ? 'bg-emerald-500' : 'bg-rose-500'
-                            }`}
-                          />
-                          {u.isActive ? 'เปิดใช้งาน' : 'ระงับสิทธิ์'}
-                        </span>
-                      </td>
-                      {isAdmin && (
-                        <td className="whitespace-nowrap px-5 py-3.5 text-right">
-                          <div className="inline-flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => openEditModal(u)}
-                              className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition hover:border-police-700 hover:text-police-900"
+                          <td className="px-3 py-2.5 text-center text-xs font-medium tabular-nums text-slate-400">
+                            {rowNo}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-2.5">
+                            <div className="inline-flex items-center gap-2">
+                              <span className="rounded bg-slate-100 px-2 py-0.5 font-mono text-xs font-semibold text-police-900">
+                                {u.officerCode}
+                              </span>
+                              {isSelf && (
+                                <span className="inline-flex whitespace-nowrap rounded-full bg-sky-100 px-2 py-0.5 text-[11px] font-semibold text-sky-800">
+                                  บัญชีของคุณ
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-2.5 font-medium text-slate-900">
+                            {u.rank} {u.fullName}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-2.5">
+                            <span
+                              className={`inline-flex items-center whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-medium ${roleBadgeClass}`}
                             >
-                              <Pencil className="h-3.5 w-3.5 shrink-0" />
-                              แก้ไข
-                            </button>
-                            <button
-                              type="button"
-                              disabled={isSelf || updateMutation.isPending}
-                              onClick={() => handleQuickToggleActive(u)}
-                              title={
-                                isSelf
-                                  ? 'ไม่สามารถระงับสิทธิ์บัญชีของตนเองได้'
-                                  : u.isActive
-                                    ? 'ระงับสิทธิ์การใช้งาน'
-                                    : 'เปิดใช้งานบัญชีอีกครั้ง'
-                              }
-                              className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md border px-2.5 py-1 text-xs font-medium transition disabled:opacity-40 ${
+                              {ROLE_LABELS[u.role]}
+                            </span>
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-2.5">
+                            <div className="font-medium text-slate-800">
+                              {u.station.name}
+                            </div>
+                            <div className="text-[11px] text-slate-500">
+                              {u.station.province}
+                            </div>
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-2.5">
+                            <span
+                              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-medium ${
                                 u.isActive
-                                  ? 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
-                                  : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                                  ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                                  : 'border-rose-200 bg-rose-50 text-rose-700'
                               }`}
                             >
-                              {u.isActive ? (
-                                <>
-                                  <Ban className="h-3.5 w-3.5 shrink-0" />
-                                  ระงับ
-                                </>
-                              ) : (
-                                <>
-                                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                                  เปิดใช้
-                                </>
-                              )}
-                            </button>
-                            <button
-                              type="button"
-                              disabled={isSelf}
-                              onClick={() => {
-                                setDeleteError(null);
-                                setDeleteTarget(u);
-                              }}
-                              title={
-                                isSelf
-                                  ? 'ไม่สามารถลบบัญชีของตนเองได้'
-                                  : 'ลบบัญชีผู้ใช้'
-                              }
-                              className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-medium text-rose-700 transition hover:bg-rose-100 disabled:opacity-40"
-                            >
-                              <Trash2 className="h-3.5 w-3.5 shrink-0" />
-                              ลบ
-                            </button>
-                          </div>
-                        </td>
-                      )}
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+                              <span
+                                className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                                  u.isActive ? 'bg-emerald-500' : 'bg-rose-500'
+                                }`}
+                              />
+                              {u.isActive ? 'เปิดใช้งาน' : 'ระงับสิทธิ์'}
+                            </span>
+                          </td>
+                          {isAdmin && (
+                            <td className="whitespace-nowrap px-4 py-2.5 text-right">
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => openEditModal(u)}
+                                  className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition hover:border-police-700 hover:text-police-900"
+                                >
+                                  <Pencil className="h-3.5 w-3.5 shrink-0" />
+                                  แก้ไข
+                                </button>
+                                {!isSelf && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      disabled={updateMutation.isPending}
+                                      onClick={() => handleQuickToggleActive(u)}
+                                      title={
+                                        u.isActive
+                                          ? 'ระงับสิทธิ์การใช้งาน'
+                                          : 'เปิดใช้งานบัญชีอีกครั้ง'
+                                      }
+                                      className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md border px-2.5 py-1 text-xs font-medium transition disabled:opacity-40 ${
+                                        u.isActive
+                                          ? 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                                          : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                                      }`}
+                                    >
+                                      {u.isActive ? (
+                                        <>
+                                          <Ban className="h-3.5 w-3.5 shrink-0" />
+                                          ระงับ
+                                        </>
+                                      ) : (
+                                        <>
+                                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                                          เปิดใช้
+                                        </>
+                                      )}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setDeleteError(null);
+                                        setDeleteTarget(u);
+                                      }}
+                                      title="ลบบัญชีผู้ใช้"
+                                      className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-medium text-rose-700 transition hover:bg-rose-100"
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5 shrink-0" />
+                                      ลบ
+                                    </button>
+                                  </>
+                                )}
+                              </div>
+                            </td>
+                          )}
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            <TablePagination
+              page={safePage}
+              totalPages={totalPages}
+              total={totalUsers}
+              pageSize={pageSize}
+              onPageChange={setPage}
+              onPageSizeChange={(nextSize) => {
+                setPageSize(nextSize);
+                setPage(1);
+              }}
+              itemLabel="บัญชี"
+            />
+          </div>
+        );
+      })()}
 
       {/* Create / Edit Officer Modal */}
       <Modal

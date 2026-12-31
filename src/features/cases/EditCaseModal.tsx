@@ -28,6 +28,11 @@ export function EditCaseModal({ open, onClose, fineCase }: EditCaseModalProps) {
     dynamicOffenses && dynamicOffenses.length > 0
       ? dynamicOffenses
       : OFFENSE_CATALOG;
+  const isPostOrderOrPaid = Boolean(
+    fineCase.orderIssuedAt ||
+      fineCase.payments.length > 0 ||
+      (fineCase.installments?.length ?? 0) > 0,
+  );
   const [form, setForm] = useState({
     ptmTicketNo: fineCase.ptmTicketNo || '',
     ticketType: fineCase.ticketType,
@@ -99,26 +104,38 @@ export function EditCaseModal({ open, onClose, fineCase }: EditCaseModalProps) {
     e.preventDefault();
     setError(null);
 
+    const trimmedPlate = form.licensePlate.trim();
+    const trimmedLocation = form.location.trim();
+    const trimmedName = form.accusedFullName.trim();
+    const trimmedAddress = form.accusedAddress.trim();
+    if (!trimmedPlate || !trimmedLocation || !trimmedName || !trimmedAddress) {
+      setError('กรุณากรอกทะเบียนรถ สถานที่เกิดเหตุ ชื่อ และที่อยู่ผู้ถูกกล่าวหาให้ครบถ้วน');
+      return;
+    }
+
     if (form.accusedNationalId && !/^\d{13}$/.test(form.accusedNationalId)) {
       setError('เลขบัตรประจำตัวประชาชนต้องเป็นตัวเลข 13 หลัก');
       return;
     }
 
     const payload: Record<string, unknown> = {
-      ptmTicketNo: form.ptmTicketNo,
+      ptmTicketNo: form.ptmTicketNo.trim(),
       ticketType: form.ticketType,
-      offenseCode: form.offenseCode,
-      offenseTitle: form.offenseTitle,
-      offenseLawSection: form.offenseLawSection,
-      licensePlate: form.licensePlate,
-      vehicleType: form.vehicleType,
+      licensePlate: trimmedPlate,
+      vehicleType: form.vehicleType.trim() || 'รถยนต์ส่วนบุคคล',
       incidentAt: new Date(form.incidentAt).toISOString(),
-      location: form.location,
-      fineAmount: Number(form.fineAmount),
-      accusedFullName: form.accusedFullName,
-      accusedAddress: form.accusedAddress,
-      accusedPhone: form.accusedPhone,
+      location: trimmedLocation,
+      accusedFullName: trimmedName,
+      accusedAddress: trimmedAddress,
+      accusedPhone: form.accusedPhone.trim(),
     };
+
+    if (!isPostOrderOrPaid) {
+      payload.offenseCode = form.offenseCode;
+      payload.offenseTitle = form.offenseTitle.trim();
+      payload.offenseLawSection = form.offenseLawSection.trim();
+      payload.fineAmount = Number(form.fineAmount);
+    }
 
     if (form.accusedNationalId.trim()) {
       payload.accusedNationalId = form.accusedNationalId.trim();
@@ -138,6 +155,12 @@ export function EditCaseModal({ open, onClose, fineCase }: EditCaseModalProps) {
         {error && (
           <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
             {error}
+          </div>
+        )}
+
+        {isPostOrderOrPaid && (
+          <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            สำนวนนี้ออกคำสั่งปรับ พหน.2-1 หรือมีการรับชำระแล้ว ระบบจึงล็อกช่องฐานความผิดและยอดค่าปรับไว้ (สามารถแก้ไขข้อมูลประกอบอื่น เช่น สถานที่เกิดเหตุ หรือที่อยู่ ได้ตามปกติ)
           </div>
         )}
 
@@ -176,8 +199,9 @@ export function EditCaseModal({ open, onClose, fineCase }: EditCaseModalProps) {
             </label>
             <select
               value={form.offenseCode}
+              disabled={isPostOrderOrPaid}
               onChange={(e) => handleOffenseChange(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-100 disabled:text-slate-500"
             >
               {offenseOptions.map((o) => (
                 <option key={o.code} value={o.code}>
@@ -194,11 +218,12 @@ export function EditCaseModal({ open, onClose, fineCase }: EditCaseModalProps) {
             <input
               type="text"
               required
+              disabled={isPostOrderOrPaid}
               value={form.offenseLawSection}
               onChange={(e) =>
                 setForm({ ...form, offenseLawSection: e.target.value })
               }
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-100 disabled:text-slate-500"
             />
           </div>
 
@@ -238,11 +263,12 @@ export function EditCaseModal({ open, onClose, fineCase }: EditCaseModalProps) {
               min={100}
               max={100000}
               required
+              disabled={isPostOrderOrPaid}
               value={form.fineAmount}
               onChange={(e) =>
                 setForm({ ...form, fineAmount: Number(e.target.value) })
               }
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-100 disabled:text-slate-500"
             />
           </div>
 

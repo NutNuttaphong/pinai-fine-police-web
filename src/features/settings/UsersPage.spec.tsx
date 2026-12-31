@@ -81,8 +81,10 @@ describe('UsersPage (Admin CRUD vs Read-only)', () => {
 
     expect(screen.getByText('เพิ่มเจ้าหน้าที่ใหม่')).toBeInTheDocument();
     expect(await screen.findByText('POL-1001')).toBeInTheDocument();
-    expect(screen.getAllByText('แก้ไข').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('ลบ').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('แก้ไข')).toHaveLength(2);
+    // Self row (admin-1) hides delete & suspend buttons; only other user (off-1) shows 1 delete button
+    expect(screen.getAllByText('ลบ')).toHaveLength(1);
+    expect(screen.getAllByText('ระงับ')).toHaveLength(1);
   });
 
   it('hides CRUD controls for non-admin SUPERVISOR', async () => {

@@ -79,9 +79,13 @@ export function ProsecutionApprovalPanel({
       queryClient.setQueryData(['case-detail', fineCase.id], updated);
       queryClient.invalidateQueries({ queryKey: ['cases'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
+      queryClient.invalidateQueries({ queryKey: ['notifications'] });
       queryClient.invalidateQueries({ queryKey: ['cases-prosecution-pending'] });
       queryClient.invalidateQueries({
         queryKey: ['cases-prosecution-candidates'],
+      });
+      queryClient.invalidateQueries({
+        queryKey: ['cases-prosecution-installments'],
       });
       setDecisionModal(null);
       setComment('');

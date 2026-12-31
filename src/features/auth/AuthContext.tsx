@@ -11,6 +11,7 @@ import {
   apiFetch,
   getStoredToken,
   refreshAccessToken,
+  registerUnauthorizedHandler,
   setStoredToken,
 } from '../../shared/api/http';
 import { UserProfile } from '../../shared/types/domain';
@@ -28,6 +29,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const [user, setUser] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
+
+  const clearSessionState = useCallback(() => {
+    setStoredToken(null);
+    setUser(null);
+    queryClient.clear();
+  }, [queryClient]);
+
+  useEffect(() => {
+    registerUnauthorizedHandler(clearSessionState);
+    return () => registerUnauthorizedHandler(null);
+  }, [clearSessionState]);
 
   useEffect(() => {
     let cancelled = false;

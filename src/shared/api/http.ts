@@ -22,6 +22,21 @@ export function setStoredToken(token: string | null): void {
 }
 
 let inFlightRefresh: Promise<string | null> | null = null;
+let unauthorizedHandler: (() => void) | null = null;
+
+export function registerUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler;
+}
+
+function notifyUnauthorizedIfSessionEndpoint(path: string): void {
+  if (
+    !path.startsWith('/auth/login') &&
+    !path.startsWith('/auth/logout') &&
+    !path.startsWith('/citizen/')
+  ) {
+    unauthorizedHandler?.();
+  }
+}
 
 export async function refreshAccessToken(): Promise<string | null> {
   if (inFlightRefresh) {
@@ -105,6 +120,7 @@ export async function apiFetch<T>(
 
     if (response.status === 401) {
       setStoredToken(null);
+      notifyUnauthorizedIfSessionEndpoint(path);
     }
     throw new ApiError(response.status, message);
   }
@@ -133,6 +149,10 @@ export async function apiFetchBlob(
     }
   }
   if (!response.ok) {
+    if (response.status === 401) {
+      setStoredToken(null);
+      notifyUnauthorizedIfSessionEndpoint(path);
+    }
     throw new ApiError(response.status, 'ไม่สามารถโหลดไฟล์รูปภาพได้');
   }
   return response.blob();

@@ -64,6 +64,12 @@ export const CASE_STATUS_META: Record<
     badgeClass: 'bg-teal-50 text-teal-700 border-teal-200',
     dotClass: 'bg-teal-500',
   },
+  CANCELLED: {
+    label: 'ยกเลิกสำนวนร่าง (เก็บประวัติ Audit)',
+    shortLabel: 'ยกเลิกแล้ว',
+    badgeClass: 'bg-slate-100 text-slate-500 border-slate-300',
+    dotClass: 'bg-slate-400',
+  },
   REFERRED_PROSECUTOR: {
     label: 'ส่งสำนวนพนักงานอัยการ (ม.23)',
     shortLabel: 'ส่งอัยการ ม.23',
@@ -99,6 +105,10 @@ export const APPROVAL_STEP_STATUS_META: Record<
   REJECTED: {
     label: 'ตีกลับแก้ไข',
     badgeClass: 'bg-rose-50 text-rose-700 border-rose-200',
+  },
+  CANCELLED_BY_PAYMENT: {
+    label: 'ยุติคำขอ (ชำระครบแล้ว)',
+    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
   },
 };
 

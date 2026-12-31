@@ -1,17 +1,19 @@
 import { FormEvent, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { AlertCircle, KeyRound, Shield, Smartphone, UserCheck } from 'lucide-react';
+import { AlertCircle, KeyRound, UserCheck } from 'lucide-react';
 import { useAuth } from './AuthContext';
+import { RtpThemeBackdrop } from '../../shared/components/RtpThemeBackdrop';
+import { RtpEmblem } from '../../shared/components/RtpEmblem';
 
 const SHOW_DEMO_ACCOUNTS = import.meta.env.DEV;
 
 const DEMO_ACCOUNTS = SHOW_DEMO_ACCOUNTS
   ? [
-      { code: 'POL-1001', label: 'พนักงานเจ้าหน้าที่ (ร.ต.อ. สมชาย)', role: 'OFFICER' },
-      { code: 'POL-2001', label: 'หัวหน้างานจราจร (พ.ต.ท. วิชัย)', role: 'SUPERVISOR' },
-      { code: 'POL-4001', label: 'ผู้กำกับการสถานี (พ.ต.อ. อนุชา)', role: 'COMMANDER' },
-      { code: 'POL-3001', label: 'เจ้าหน้าที่การเงิน (ร.ต.ท.หญิง สุนิสา)', role: 'FINANCE' },
-      { code: 'ADMIN-0001', label: 'ผู้ดูแลระบบกลาง ศจร.ตร.', role: 'ADMIN' },
+      { code: 'POL-1001', label: 'พนักงานเจ้าหน้าที่', role: 'OFFICER' },
+      { code: 'POL-2001', label: 'หัวหน้างานจราจร', role: 'SUPERVISOR' },
+      { code: 'POL-4001', label: 'ผกก.สถานี', role: 'COMMANDER' },
+      { code: 'POL-3001', label: 'การเงิน', role: 'FINANCE' },
+      { code: 'ADMIN-0001', label: 'ผู้ดูแลระบบกลาง', role: 'ADMIN' },
     ]
   : [];
 
@@ -25,6 +27,7 @@ export function LoginPage() {
     SHOW_DEMO_ACCOUNTS ? 'Police@2569' : '',
   );
   const [error, setError] = useState<string | null>(null);
+  const [thaidNotice, setThaidNotice] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async (e: FormEvent) => {
@@ -44,133 +47,189 @@ export function LoginPage() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col justify-center bg-gradient-to-br from-police-950 via-police-900 to-police-800 px-4 py-10">
-      <div className="mx-auto w-full max-w-md">
-        <div className="mb-6 text-center text-white">
-          <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-2xl bg-gold-500/20 ring-2 ring-gold-500/50">
-            <Shield className="h-9 w-9 text-gold-400" />
+    <div className="relative flex min-h-screen w-full items-center justify-center overflow-x-clip px-4 py-6 sm:px-8 lg:px-12">
+      <RtpThemeBackdrop />
+
+      <div className="mx-auto grid w-full max-w-6xl grid-cols-1 items-center gap-8 lg:grid-cols-2 lg:gap-12">
+        {/* Left Column: Official Pinai Fine Police White Card */}
+        <div className="flex w-full justify-center">
+          <div className="rtp-card-shadow w-full max-w-[448px] rounded-[6px] border border-slate-200/80 bg-white px-7 py-6 sm:px-9 sm:py-7">
+            {/* Signature Vertical Navy Bar + Stacked Brand Title */}
+            <div className="flex items-center gap-3.5">
+              <div className="h-[58px] w-[7px] shrink-0 bg-police-900" />
+              <div>
+                <h1 className="text-[22px] leading-snug font-bold text-black">
+                  ระบบสำนวนพินัยจราจร
+                </h1>
+                <p className="text-[18px] leading-snug font-normal text-black">
+                  Pinai Fine Police
+                </p>
+              </div>
+            </div>
+
+            {/* Sign-In Heading */}
+            <h2 className="mt-5 text-center text-[22px] font-bold text-black">
+              เข้าสู่ระบบ
+            </h2>
+
+            {/* Official ThaID Outline Button (matches pinai-fine.police.go.th) */}
+            <div className="mt-3.5">
+              <button
+                type="button"
+                onClick={() => setThaidNotice((prev) => !prev)}
+                className="flex h-[40px] w-full items-center justify-center gap-2.5 rounded-[5px] border border-[#cfcfcf] bg-white px-4 text-[14.5px] font-normal text-police-950 transition hover:border-police-900 hover:bg-slate-50"
+              >
+                <img
+                  src="/thaid-logo.png"
+                  alt="ThaID"
+                  className="h-[24px] w-[24px] shrink-0 rounded-[4px] object-contain"
+                />
+                <span>เข้าสู่ระบบด้วยแอปพลิเคชัน ThaiID</span>
+              </button>
+              {thaidNotice && (
+                <div className="mt-2 rounded-[5px] border border-slate-200 bg-slate-50 px-3 py-1.5 text-center text-[11px] text-slate-600">
+                  การยืนยันตัวตนผ่านแอปพลิเคชัน ThaiID (OIDC) เตรียมเปิดใช้งานในระบบ Production — กรุณาเข้าสู่ระบบด้วยบัญชีผู้ใช้งานด้านล่าง
+                </div>
+              )}
+            </div>
+
+            {/* Centered Divider */}
+            <div className="my-2.5 flex items-center gap-3 text-xs text-slate-400">
+              <div className="h-px flex-1 bg-slate-200" />
+              <span className="text-slate-500">หรือ</span>
+              <div className="h-px flex-1 bg-slate-200" />
+            </div>
+
+            {error && (
+              <div className="mb-3 flex items-start gap-2 rounded-[5px] border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{error}</span>
+              </div>
+            )}
+
+            {/* Officer Account Sign-In Form */}
+            <form onSubmit={handleSubmit} className="space-y-2.5">
+              <div>
+                <label
+                  htmlFor="officerCode"
+                  className="block text-xs font-medium text-slate-700"
+                >
+                  รหัสเจ้าหน้าที่ (Officer Code)
+                </label>
+                <input
+                  id="officerCode"
+                  type="text"
+                  required
+                  value={officerCode}
+                  onChange={(e) => setOfficerCode(e.target.value)}
+                  placeholder="เช่น POL-2001"
+                  className="mt-1 h-[38px] w-full rounded-[5px] border border-[#cfcfcf] px-3 text-sm text-police-950 transition focus:border-police-900 focus:ring-2 focus:ring-police-900/15 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="password"
+                  className="block text-xs font-medium text-slate-700"
+                >
+                  รหัสผ่าน
+                </label>
+                <input
+                  id="password"
+                  type="password"
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="mt-1 h-[38px] w-full rounded-[5px] border border-[#cfcfcf] px-3 text-sm text-police-950 transition focus:border-police-900 focus:ring-2 focus:ring-police-900/15 focus:outline-none"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={submitting}
+                className="mt-1 flex h-[40px] w-full items-center justify-center gap-2 rounded-[5px] bg-police-900 px-4 text-[14.5px] font-medium text-white shadow-xs transition hover:bg-police-950 disabled:opacity-60"
+              >
+                <KeyRound className="h-4 w-4" />
+                {submitting
+                  ? 'กำลังตรวจสอบสิทธิ์...'
+                  : 'เข้าสู่ระบบด้วย บัญชีผู้ใช้งาน'}
+              </button>
+            </form>
+
+            {/* Citizen Portal Secondary Button */}
+            <Link
+              to="/citizen"
+              className="mt-2.5 flex h-[38px] w-full items-center justify-center gap-2 rounded-[5px] border border-[#cfcfcf] bg-slate-50/70 px-3 text-xs font-medium text-police-950 transition hover:border-crimson-600 hover:bg-rose-50/50 hover:text-crimson-600"
+            >
+              <UserCheck className="h-4 w-4 shrink-0" />
+              สำหรับประชาชน: ตรวจสอบใบสั่งพินัย / ยื่นคำชี้แจงออนไลน์
+            </Link>
+
+            {SHOW_DEMO_ACCOUNTS && (
+              <div className="mt-3.5 rounded-[5px] border border-slate-200/90 bg-slate-50/80 p-2.5">
+                <div className="mb-1.5 text-[11px] font-medium text-slate-500">
+                  เลือกบัญชีทดสอบด่วน (โหมดพัฒนาเท่านั้น)
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {DEMO_ACCOUNTS.map((acc) => {
+                    const selected = officerCode === acc.code;
+                    return (
+                      <button
+                        key={acc.code}
+                        type="button"
+                        onClick={() => {
+                          setOfficerCode(acc.code);
+                          setPassword('Police@2569');
+                        }}
+                        className={`flex items-center justify-between gap-1 rounded-[4px] border px-2 py-1 text-left text-[11px] transition ${
+                          selected
+                            ? 'border-police-900 bg-police-900/5 text-police-950'
+                            : 'border-slate-200 bg-white text-slate-700 hover:border-police-900'
+                        }`}
+                      >
+                        <span className="truncate font-medium">{acc.label}</span>
+                        <span className="shrink-0 font-mono text-[10px] text-police-900">
+                          {acc.code}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Official Notice Footer matching pinai-fine.police.go.th */}
+            <hr className="my-4 border-slate-200" />
+            <div className="space-y-1 text-[#73818f]">
+              <div className="text-[13px] font-medium text-[#1e293b]">
+                ศูนย์บริหารงานจราจร สำนักงานตำรวจแห่งชาติ
+              </div>
+              <ul className="list-disc space-y-0.5 pl-4 text-[11.5px] leading-relaxed">
+                <li>เดินทางสะดวก ปลอดภัย ต้องร่วมใจรักษาวินัยจราจร</li>
+                <li>
+                  แนะนำให้เปิดใช้งานด้วยอุปกรณ์ Computer Desktop / Laptop
+                  เพื่อการแสดงผลที่สมบูรณ์
+                </li>
+              </ul>
+              <div className="pt-0.5 text-[11px]">Version 1.0.2</div>
+            </div>
           </div>
-          <h1 className="text-2xl font-bold tracking-wide">
-            PINAI FINE POLICE
-          </h1>
-          <p className="mt-1 text-sm text-slate-300">
-            ระบบบริหารจัดการสำนวนพินัยจราจร สำนักงานตำรวจแห่งชาติ
-          </p>
-          <p className="mt-0.5 text-xs text-gold-400">
-            พ.ร.บ. ว่าด้วยการปรับเป็นพินัย พ.ศ. 2565
-          </p>
         </div>
 
-        <div className="rounded-2xl border border-white/10 bg-white p-6 shadow-2xl sm:p-8">
-          <h2 className="text-lg font-semibold text-police-900">
-            เข้าสู่ระบบสำหรับเจ้าหน้าที่
-          </h2>
-          <p className="mt-1 text-xs text-slate-500">
-            กรุณายืนยันตัวตนด้วยรหัสเจ้าหน้าที่ตำรวจหรือบัญชีกลางของ ศจร.ตร.
-          </p>
-
-          {error && (
-            <div className="mt-4 flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs text-rose-700">
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-              <span>{error}</span>
+        {/* Right Column: Royal Thai Police Silver Emblem & Agency Title (lifted cleanly into the bright silver upper canvas) */}
+        <div className="hidden flex-col items-center justify-center lg:-mt-28 lg:flex">
+          <RtpEmblem
+            className="h-auto w-[310px] drop-shadow-[0_6px_16px_rgba(15,23,42,0.12)] xl:w-[335px]"
+            variant="silver"
+          />
+          <div className="mt-4 text-center">
+            <div className="text-[36px] leading-tight font-bold tracking-tight text-[#1e293b] [text-shadow:0_1px_10px_rgba(255,255,255,0.95)]">
+              สำนักงานตำรวจแห่งชาติ
             </div>
-          )}
-
-          <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-            <div>
-              <label
-                htmlFor="officerCode"
-                className="block text-xs font-medium text-slate-700"
-              >
-                รหัสเจ้าหน้าที่ (Officer Code)
-              </label>
-              <input
-                id="officerCode"
-                type="text"
-                required
-                value={officerCode}
-                onChange={(e) => setOfficerCode(e.target.value)}
-                placeholder="เช่น POL-2001"
-                className="mt-1.5 w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-police-700 focus:ring-2 focus:ring-police-700/20 focus:outline-none"
-              />
+            <div className="mt-1 text-sm font-medium text-slate-600 [text-shadow:0_1px_8px_rgba(255,255,255,0.95)]">
+              พ.ร.บ. ว่าด้วยการปรับเป็นพินัย พ.ศ. ๒๕๖๕
             </div>
-
-            <div>
-              <label
-                htmlFor="password"
-                className="block text-xs font-medium text-slate-700"
-              >
-                รหัสผ่าน
-              </label>
-              <input
-                id="password"
-                type="password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="mt-1.5 w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-police-700 focus:ring-2 focus:ring-police-700/20 focus:outline-none"
-              />
-            </div>
-
-            <button
-              type="submit"
-              disabled={submitting}
-              className="flex w-full items-center justify-center gap-2 rounded-lg bg-police-900 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-police-800 disabled:opacity-60"
-            >
-              <KeyRound className="h-4 w-4" />
-              {submitting ? 'กำลังตรวจสอบสิทธิ์...' : 'เข้าสู่ระบบ'}
-            </button>
-          </form>
-
-          <div className="my-5 flex items-center gap-3 text-xs text-slate-400">
-            <div className="h-px flex-1 bg-slate-200" />
-            <span>หรือยืนยันตัวตนผ่านระบบภาครัฐ</span>
-            <div className="h-px flex-1 bg-slate-200" />
           </div>
-
-          <button
-            type="button"
-            disabled
-            className="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs font-medium text-slate-500"
-            title="เตรียมเชื่อมต่อ OIDC/ThaiD ในเฟส Production"
-          >
-            <Smartphone className="h-4 w-4" />
-            เข้าสู่ระบบด้วย ThaID (เตรียมเปิดใช้งานใน Production)
-          </button>
-
-          <Link
-            to="/citizen"
-            className="mt-3 flex w-full items-center justify-center gap-2 rounded-lg border border-police-700/30 bg-sky-50 px-4 py-2.5 text-xs font-semibold text-police-900 transition hover:bg-sky-100"
-          >
-            <UserCheck className="h-4 w-4" />
-            สำหรับประชาชน: ตรวจสอบใบสั่งพินัย / ยื่นคำชี้แจงออนไลน์
-          </Link>
-
-          {SHOW_DEMO_ACCOUNTS && (
-            <div className="mt-6 rounded-xl border border-slate-200 bg-slate-50 p-3.5">
-              <div className="text-[11px] font-semibold text-slate-700">
-                บัญชีทดสอบตามบทบาท (โหมดพัฒนาเท่านั้น)
-              </div>
-              <div className="mt-2 grid grid-cols-1 gap-1.5">
-                {DEMO_ACCOUNTS.map((acc) => (
-                  <button
-                    key={acc.code}
-                    type="button"
-                    onClick={() => {
-                      setOfficerCode(acc.code);
-                      setPassword('Police@2569');
-                    }}
-                    className="flex items-center justify-between rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-left text-xs transition hover:border-police-700 hover:bg-sky-50/40"
-                  >
-                    <span className="font-medium text-slate-800">{acc.label}</span>
-                    <span className="font-mono text-[11px] text-police-700">
-                      {acc.code}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
         </div>
       </div>
     </div>

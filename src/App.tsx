@@ -2,6 +2,7 @@ import { lazy, ReactNode, Suspense } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider, useAuth } from './features/auth/AuthContext';
+import { ToastProvider } from './shared/components/ToastContext';
 import { AppLayout } from './app/AppLayout';
 
 const LoginPage = lazy(() =>
@@ -98,38 +99,40 @@ function ProtectedRoute({ children }: { children: ReactNode }) {
 export function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <AuthProvider>
-        <BrowserRouter>
-          <Suspense fallback={<PageLoader />}>
-            <Routes>
-              <Route path="/login" element={<LoginPage />} />
-              <Route path="/citizen" element={<CitizenPortalPage />} />
-              <Route path="/verify" element={<VerifyDocumentPage />} />
-              <Route path="/verify/:code" element={<VerifyDocumentPage />} />
-              <Route
-                path="/"
-                element={
-                  <ProtectedRoute>
-                    <AppLayout />
-                  </ProtectedRoute>
-                }
-              >
-                <Route index element={<Navigate to="/dashboard" replace />} />
-                <Route path="dashboard" element={<DashboardPage />} />
-                <Route path="cases" element={<CasesListPage />} />
-                <Route path="cases/new" element={<CreateCasePage />} />
-                <Route path="cases/:id" element={<CaseDetailPage />} />
-                <Route path="prosecution" element={<ProsecutionQueuePage />} />
-                <Route path="reports" element={<ReportsPage />} />
-                <Route path="settings/users" element={<UsersPage />} />
-                <Route path="settings/master-data" element={<MasterDataPage />} />
-                <Route path="settings/audit-logs" element={<AuditLogsPage />} />
-              </Route>
-              <Route path="*" element={<Navigate to="/dashboard" replace />} />
-            </Routes>
-          </Suspense>
-        </BrowserRouter>
-      </AuthProvider>
+      <ToastProvider>
+        <AuthProvider>
+          <BrowserRouter>
+            <Suspense fallback={<PageLoader />}>
+              <Routes>
+                <Route path="/login" element={<LoginPage />} />
+                <Route path="/citizen" element={<CitizenPortalPage />} />
+                <Route path="/verify" element={<VerifyDocumentPage />} />
+                <Route path="/verify/:code" element={<VerifyDocumentPage />} />
+                <Route
+                  path="/"
+                  element={
+                    <ProtectedRoute>
+                      <AppLayout />
+                    </ProtectedRoute>
+                  }
+                >
+                  <Route index element={<Navigate to="/dashboard" replace />} />
+                  <Route path="dashboard" element={<DashboardPage />} />
+                  <Route path="cases" element={<CasesListPage />} />
+                  <Route path="cases/new" element={<CreateCasePage />} />
+                  <Route path="cases/:id" element={<CaseDetailPage />} />
+                  <Route path="prosecution" element={<ProsecutionQueuePage />} />
+                  <Route path="reports" element={<ReportsPage />} />
+                  <Route path="settings/users" element={<UsersPage />} />
+                  <Route path="settings/master-data" element={<MasterDataPage />} />
+                  <Route path="settings/audit-logs" element={<AuditLogsPage />} />
+                </Route>
+                <Route path="*" element={<Navigate to="/dashboard" replace />} />
+              </Routes>
+            </Suspense>
+          </BrowserRouter>
+        </AuthProvider>
+      </ToastProvider>
     </QueryClientProvider>
   );
 }

@@ -15,9 +15,15 @@ export type CaseStatus =
   | 'PENDING_PROSECUTION_APPROVAL'
   | 'PAID_CLOSED'
   | 'DISMISSED'
+  | 'CANCELLED'
   | 'REFERRED_PROSECUTOR';
 
-export type ApprovalStepStatus = 'WAITING' | 'PENDING' | 'APPROVED' | 'REJECTED';
+export type ApprovalStepStatus =
+  | 'WAITING'
+  | 'PENDING'
+  | 'APPROVED'
+  | 'REJECTED'
+  | 'CANCELLED_BY_PAYMENT';
 
 export type TicketType = 'ON_SITE' | 'POSTAL_CAMERA';
 
@@ -44,6 +50,8 @@ export interface PoliceStation {
   code: string;
   name: string;
   province: string;
+  address?: string | null;
+  phone?: string | null;
 }
 
 export interface FineCaseListItem {
@@ -62,6 +70,7 @@ export interface FineCaseListItem {
   status: CaseStatus;
   explanationDueAt: string | null;
   paymentDueAt: string | null;
+  installmentRequestStatus?: string | null;
   prosecutorRefNo: string | null;
   station: PoliceStation;
   officer: {
@@ -124,7 +133,7 @@ export interface CaseEvidence {
     rank: string;
     fullName: string;
     officerCode: string;
-  };
+  } | null;
 }
 
 export interface CaseDocument {
@@ -182,15 +191,18 @@ export interface AuditLogItem {
     rank: string;
     fullName: string;
     officerCode: string;
-  };
+  } | null;
 }
 
 export interface FineCaseDetail extends FineCaseListItem {
   noticeIssuedAt: string | null;
+  noticeDeliveredAt?: string | null;
   prescriptionDueAt?: string | null;
   explanationText: string | null;
   explanationAt: string | null;
   orderIssuedAt: string | null;
+  orderDeliveredAt?: string | null;
+  postalTrackingNo?: string | null;
   dismissReason: string | null;
   installmentRequestMonths?: number | null;
   installmentRequestStatus?: string | null;
@@ -232,6 +244,15 @@ export interface PaginatedCasesResponse {
   };
 }
 
+export interface DashboardTaskItem {
+  key: string;
+  label: string;
+  count: number;
+  description: string;
+  to: string;
+  tone: 'crimson' | 'amber' | 'indigo' | 'navy' | 'emerald';
+}
+
 export interface DashboardSummary {
   totalCases: number;
   statusCounts: Record<CaseStatus, number>;
@@ -244,8 +265,12 @@ export interface DashboardSummary {
     accusedName: string;
     status: CaseStatus;
     dueDate: string;
-    alertType: 'EXPLANATION_DUE_SOON' | 'PAYMENT_OVERDUE';
+    alertType:
+      | 'EXPLANATION_DUE_SOON'
+      | 'PAYMENT_OVERDUE'
+      | 'PRESCRIPTION_EXPIRING';
   }>;
+  myTasks?: DashboardTaskItem[];
   recentCases: Array<{
     id: string;
     caseNumber: string;
@@ -301,7 +326,7 @@ export interface GlobalAuditLogItem {
     rank: string;
     fullName: string;
     role: UserRole;
-  };
+  } | null;
   case: {
     id: string;
     caseNumber: string;
@@ -323,6 +348,7 @@ export interface ReportSummaryResponse {
   overview: {
     totalCases: number;
     totalFineAmount: number;
+    collectibleFineAmount?: number;
     totalCollectedAmount: number;
     collectionRatePercent: number;
     paidClosedCount: number;
@@ -381,7 +407,13 @@ export interface CitizenCaseView {
   fineAmount: number;
   paidTotal: number;
   remainingFine: number;
+  nextInstallmentAmount?: number | null;
   status: CaseStatus;
+  noticeDeliveredAt?: string | null;
+  orderDeliveredAt?: string | null;
+  postalTrackingNo?: string | null;
+  dismissReason?: string | null;
+  prosecutorRefNo?: string | null;
   explanationDueAt: string | null;
   explanationText: string | null;
   explanationAt: string | null;
@@ -394,6 +426,8 @@ export interface CitizenCaseView {
     name: string;
     province: string;
     code: string;
+    address?: string | null;
+    phone?: string | null;
   };
   accused: {
     fullName: string;
@@ -405,7 +439,12 @@ export interface CitizenCaseView {
     docNumber: string;
     version: number;
     verificationCode: string | null;
+    payloadJson?: string;
     issuedAt: string;
+    issuedBy?: {
+      rank: string;
+      fullName: string;
+    };
   }>;
   payments: Array<{
     id: string;
@@ -422,6 +461,14 @@ export interface CitizenCaseView {
     };
   }>;
   installments?: InstallmentScheduleItem[];
+  officerEvidences?: Array<{
+    id: string;
+    originalName: string;
+    caption: string | null;
+    capturedAt?: string | null;
+    uploadedAt: string;
+    source: string;
+  }>;
   citizenEvidences?: Array<{
     id: string;
     originalName: string;
@@ -438,6 +485,8 @@ export interface VerifiedDocumentResponse {
   docType: DocumentType;
   docNumber: string;
   version: number;
+  latestVersion?: number;
+  hasNewerVersion?: boolean;
   issuedAt: string;
   issuedBy: string;
   caseNumber: string;

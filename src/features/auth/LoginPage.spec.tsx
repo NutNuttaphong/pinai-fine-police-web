@@ -28,7 +28,9 @@ describe('LoginPage', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText('PINAI FINE POLICE')).toBeInTheDocument();
+      expect(screen.getByText(/Pinai Fine Police/i)).toBeInTheDocument();
+      expect(screen.getByText('ระบบสำนวนพินัยจราจร')).toBeInTheDocument();
+      expect(screen.getByText('สำนักงานตำรวจแห่งชาติ')).toBeInTheDocument();
     });
     const input = screen.getByLabelText(
       'รหัสเจ้าหน้าที่ (Officer Code)',

@@ -4,6 +4,7 @@ import {
   formatThaiDate,
   getDaysRemaining,
   toDateTimeLocalValue,
+  toThaiDigits,
 } from './format';
 
 describe('Thai format utilities', () => {
@@ -29,5 +30,12 @@ describe('Thai format utilities', () => {
     const roundTripped = new Date(localInput);
     expect(roundTripped.getTime()).toBe(original.getTime());
     expect(toDateTimeLocalValue(roundTripped.toISOString())).toBe(localInput);
+  });
+
+  it('converts Arabic numerals to official Thai Saraban numerals', () => {
+    expect(toThaiDigits('14 ธันวาคม พ.ศ. 2569 เวลา 15.11 น.')).toBe(
+      '๑๔ ธันวาคม พ.ศ. ๒๕๖๙ เวลา ๑๕.๑๑ น.',
+    );
+    expect(toThaiDigits(1000)).toBe('๑๐๐๐');
   });
 });

@@ -7,6 +7,7 @@ import {
   Camera,
   Eye,
   EyeOff,
+  FileStack,
   Receipt,
   RefreshCw,
   ShieldCheck,
@@ -24,6 +25,7 @@ import {
 } from '../../shared/constants/domain';
 import { hasPermission } from '../../shared/constants/permissions';
 import { Modal } from '../../shared/components/Modal';
+import { useToast } from '../../shared/components/ToastContext';
 import {
   formatCurrency,
   formatThaiDate,
@@ -60,6 +62,7 @@ export function CaseTabsContent({
   onPreviewDoc,
 }: CaseTabsContentProps) {
   const queryClient = useQueryClient();
+  const { showToast } = useToast();
   const [previewReceipt, setPreviewReceipt] =
     useState<ReceiptPreviewData | null>(null);
 
@@ -87,17 +90,59 @@ export function CaseTabsContent({
   const [decisionNote, setDecisionNote] = useState('');
   const [installmentError, setInstallmentError] = useState<string | null>(null);
 
+  // Reissue document confirmation modal state (prevents accidental 1-click v2 reissue & allows resetDueDays)
+  const [reissueModalDocType, setReissueModalDocType] = useState<
+    'PHN_1' | 'PHN_2_1' | null
+  >(null);
+  const [reissueNote, setReissueNote] = useState('');
+  const [reissueResetDue, setReissueResetDue] = useState(false);
+  const [reissueResetDays, setReissueResetDays] = useState(30);
+
   const reissueMutation = useMutation({
-    mutationFn: (docType: 'PHN_1' | 'PHN_2_1') =>
+    mutationFn: ({
+      docType,
+      note,
+      resetDueDays,
+    }: {
+      docType: 'PHN_1' | 'PHN_2_1';
+      note: string;
+      resetDueDays?: number;
+    }) =>
       apiFetch<FineCaseDetail>(`/cases/${fineCase.id}/documents/reissue`, {
         method: 'POST',
         body: JSON.stringify({
           docType,
-          note: 'ออกเอกสารฉบับปรับปรุงให้ตรงกับข้อมูลสำนวนล่าสุด',
+          note: note.trim() || 'ออกเอกสารฉบับปรับปรุงให้ตรงกับข้อมูลสำนวนล่าสุด',
+          ...(docType === 'PHN_1' && resetDueDays ? { resetDueDays } : {}),
         }),
       }),
-    onSuccess: (updated) => {
+    onSuccess: (updated, { docType }) => {
       queryClient.setQueryData(['case-detail', fineCase.id], updated);
+      setReissueModalDocType(null);
+      setReissueNote('');
+      setReissueResetDue(false);
+      const newestDoc = updated.documents.find((d) => d.docType === docType);
+      showToast({
+        type: 'success',
+        title: `ออกเอกสาร ${docType === 'PHN_1' ? 'พหน.1' : 'พหน.2-1'} ฉบับปรับปรุงสำเร็จ`,
+        description: newestDoc
+          ? `เลขที่ ${newestDoc.docNumber} (v${newestDoc.version})`
+          : undefined,
+        action: newestDoc
+          ? {
+              label: 'เปิดพิมพ์เอกสาร',
+              onClick: () => onPreviewDoc(newestDoc),
+            }
+          : undefined,
+      });
+    },
+    onError: (err) => {
+      showToast({
+        type: 'error',
+        title: 'ไม่สามารถออกเอกสารฉบับปรับปรุงได้',
+        description:
+          err instanceof Error ? err.message : 'กรุณาลองใหม่อีกครั้ง',
+      });
     },
   });
 
@@ -116,6 +161,11 @@ export function CaseTabsContent({
       setRevealReason('');
       setRevealError(null);
       queryClient.invalidateQueries({ queryKey: ['case-detail', fineCase.id] });
+      showToast({
+        type: 'info',
+        title: 'เปิดดูเลขประจำตัวประชาชนฉบับเต็มแล้ว',
+        description: 'บันทึกประวัติการเข้าถึงลงใน PDPA Audit Log เรียบร้อยแล้ว',
+      });
     },
     onError: (err) => {
       setRevealError(
@@ -139,9 +189,19 @@ export function CaseTabsContent({
       queryClient.setQueryData(['case-detail', fineCase.id], updated);
       queryClient.invalidateQueries({ queryKey: ['cases'] });
       queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      queryClient.invalidateQueries({
+        queryKey: ['cases-prosecution-installments'],
+      });
       setInstallmentModalOpen(false);
       setDecisionNote('');
       setInstallmentError(null);
+      showToast({
+        type: 'success',
+        title:
+          installmentDecision === 'APPROVED'
+            ? 'อนุมัติแผนผ่อนชำระและสร้างตารางงวดเรียบร้อยแล้ว'
+            : 'บันทึกผลการไม่อนุมัติคำร้องขอผ่อนชำระแล้ว',
+      });
     },
     onError: (err) => {
       setInstallmentError(
@@ -188,21 +248,19 @@ export function CaseTabsContent({
     }
     installmentMutation.mutate();
   };
+  const canModifyEvidence =
+    canManageEvidence &&
+    fineCase.status !== 'PAID_CLOSED' &&
+    fineCase.status !== 'DISMISSED' &&
+    fineCase.status !== 'CANCELLED' &&
+    fineCase.status !== 'REFERRED_PROSECUTOR';
+
   if (activeTab === 'evidences') {
     return (
       <EvidenceGallerySection
         fineCase={fineCase}
-        canUpload={
-          canManageEvidence &&
-          fineCase.status !== 'PAID_CLOSED' &&
-          fineCase.status !== 'DISMISSED'
-        }
-        canDelete={
-          canManageEvidence &&
-          fineCase.status !== 'PAID_CLOSED' &&
-          fineCase.status !== 'DISMISSED' &&
-          fineCase.status !== 'REFERRED_PROSECUTOR'
-        }
+        canUpload={canModifyEvidence}
+        canDelete={canModifyEvidence}
       />
     );
   }
@@ -211,36 +269,106 @@ export function CaseTabsContent({
     const isCaseOpen =
       fineCase.status !== 'PAID_CLOSED' &&
       fineCase.status !== 'DISMISSED' &&
+      fineCase.status !== 'CANCELLED' &&
       fineCase.status !== 'REFERRED_PROSECUTOR';
     const hasPhn1 = fineCase.documents.some((d) => d.docType === 'PHN_1');
     const hasPhn21 = fineCase.documents.some((d) => d.docType === 'PHN_2_1');
+    const prosecutionDoc = fineCase.documents.find(
+      (d) => d.docType === 'PROSECUTION_SUMMARY',
+    );
+    const canReissuePhn1 =
+      hasPhn1 &&
+      !fineCase.orderIssuedAt &&
+      fineCase.status !== 'ORDER_ISSUED' &&
+      fineCase.status !== 'INSTALLMENT_ACTIVE' &&
+      fineCase.status !== 'PENDING_PROSECUTION_APPROVAL' &&
+      hasPermission(currentUserRole, 'NOTICE_ISSUE');
+    const canReissuePhn21 =
+      hasPhn21 && hasPermission(currentUserRole, 'ORDER_ISSUE');
+
+    const handleOpenFullDossier = () => {
+      if (prosecutionDoc) {
+        onPreviewDoc(prosecutionDoc);
+        return;
+      }
+      onPreviewDoc({
+        id: `draft-dossier-${fineCase.id}`,
+        docType: 'PROSECUTION_SUMMARY',
+        docNumber: fineCase.prosecutorRefNo || fineCase.caseNumber,
+        version: 1,
+        verificationCode: null,
+        payloadJson: JSON.stringify({ isDraftPreview: true }),
+        issuedAt: fineCase.referredAt || new Date().toISOString(),
+        issuedBy: fineCase.officer,
+      });
+    };
+
+    const canShowProsecutionDossierCard =
+      currentUserRole !== 'FINANCE' &&
+      currentUserRole !== 'ADMIN' &&
+      fineCase.status !== 'DRAFT' &&
+      fineCase.status !== 'CANCELLED' &&
+      fineCase.status !== 'DISMISSED';
 
     return (
       <div className="space-y-4">
-        {isCaseOpen &&
-          ((hasPhn1 && currentUserRole === 'OFFICER') ||
-            (hasPhn21 && currentUserRole === 'SUPERVISOR')) && (
+        {/* Full Royal Thai Police 9-Page Prosecution Dossier Shortcut */}
+        {canShowProsecutionDossierCard && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-police-900/20 bg-police-900/5 px-4 py-3 text-xs text-police-950">
+            <div className="flex items-center gap-2">
+              <FileStack className="h-4 w-4 shrink-0 text-police-900" />
+              <span>
+                <strong>ชุดสำนวนพินัยจราจร (แบบ พน. ๔-๑)</strong> — ใบปะหน้า,
+                รายละเอียดสำนวน, สำเนาใบสั่ง
+                {fineCase.evidences.length > 0 ? ', ภาพถ่าย' : ''}, หนังสือแจ้ง
+                และบัญชีสำนวน (
+                {fineCase.evidences.length > 0 ? '๙' : '๘'} หน้า A4)
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleOpenFullDossier}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-police-900 px-3.5 py-1.5 font-semibold text-white hover:bg-police-800"
+            >
+              <FileStack className="h-3.5 w-3.5" />
+              {prosecutionDoc
+                ? `เปิดพิมพ์ชุดสำนวนส่งอัยการ (PDF ${fineCase.evidences.length > 0 ? '๙' : '๘'} หน้า)`
+                : `ดูตัวอย่างชุดสำนวนพินัย (PDF ${fineCase.evidences.length > 0 ? '๙' : '๘'} หน้า)`}
+            </button>
+          </div>
+        )}
+
+        {isCaseOpen && (canReissuePhn1 || canReissuePhn21) && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-200 bg-sky-50/70 px-4 py-3 text-xs text-police-900">
               <span>
                 หากมีการแก้ไขข้อมูลสำนวน สามารถออกเอกสารฉบับปรับปรุง (v2+) พร้อมรหัส QR ใหม่ได้
               </span>
               <div className="flex gap-2">
-                {hasPhn1 && currentUserRole === 'OFFICER' && (
+                {canReissuePhn1 && (
                   <button
                     type="button"
                     disabled={reissueMutation.isPending}
-                    onClick={() => reissueMutation.mutate('PHN_1')}
+                    onClick={() => {
+                      setReissueNote('');
+                      setReissueResetDue(false);
+                      setReissueResetDays(30);
+                      setReissueModalDocType('PHN_1');
+                    }}
                     className="inline-flex items-center gap-1.5 rounded-lg bg-police-900 px-3 py-1.5 font-semibold text-white hover:bg-police-800 disabled:opacity-60"
                   >
                     <RefreshCw className="h-3.5 w-3.5" />
                     ออก พหน.1 ฉบับปรับปรุง
                   </button>
                 )}
-                {hasPhn21 && currentUserRole === 'SUPERVISOR' && (
+                {canReissuePhn21 && (
                   <button
                     type="button"
                     disabled={reissueMutation.isPending}
-                    onClick={() => reissueMutation.mutate('PHN_2_1')}
+                    onClick={() => {
+                      setReissueNote('');
+                      setReissueResetDue(false);
+                      setReissueModalDocType('PHN_2_1');
+                    }}
                     className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1.5 font-semibold text-white hover:bg-amber-700 disabled:opacity-60"
                   >
                     <RefreshCw className="h-3.5 w-3.5" />
@@ -250,6 +378,96 @@ export function CaseTabsContent({
               </div>
             </div>
           )}
+
+        <Modal
+          open={reissueModalDocType !== null}
+          onClose={() => setReissueModalDocType(null)}
+          title={
+            reissueModalDocType === 'PHN_1'
+              ? 'ยืนยันออกหนังสือแจ้งข้อกล่าวหา พหน.1 ฉบับปรับปรุง (v2+)'
+              : 'ยืนยันออกคำสั่งปรับ พหน.2-1 ฉบับปรับปรุง (v2+)'
+          }
+        >
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!reissueModalDocType) return;
+              reissueMutation.mutate({
+                docType: reissueModalDocType,
+                note: reissueNote,
+                resetDueDays:
+                  reissueModalDocType === 'PHN_1' && reissueResetDue
+                    ? reissueResetDays
+                    : undefined,
+              });
+            }}
+            className="space-y-4"
+          >
+            <div>
+              <label className="block text-xs font-medium text-slate-700">
+                เหตุผลในการออกเอกสารฉบับปรับปรุง *
+              </label>
+              <textarea
+                rows={3}
+                required
+                value={reissueNote}
+                onChange={(e) => setReissueNote(e.target.value)}
+                placeholder="เช่น แก้ไขที่อยู่จัดส่ง/สถานที่เกิดเหตุตามคำสั่งส่งกลับแก้ไข"
+                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+
+            {reissueModalDocType === 'PHN_1' && (
+              <div className="space-y-2 rounded-lg border border-sky-200 bg-sky-50/70 p-3 text-xs">
+                <label className="flex cursor-pointer items-center gap-2 font-medium text-police-900">
+                  <input
+                    type="checkbox"
+                    checked={reissueResetDue}
+                    onChange={(e) => setReissueResetDue(e.target.checked)}
+                    className="h-3.5 w-3.5 rounded border-slate-300"
+                  />
+                  รีเซ็ตวันครบกำหนดชี้แจงใหม่ (กรณีแก้ไขสาระสำคัญหรือจัดส่งใหม่)
+                </label>
+                {reissueResetDue && (
+                  <div className="pt-1">
+                    <label className="block text-[11px] text-slate-600">
+                      ระยะเวลาชี้แจงใหม่ (30–90 วัน)
+                    </label>
+                    <input
+                      type="number"
+                      min={30}
+                      max={90}
+                      value={reissueResetDays}
+                      onChange={(e) =>
+                        setReissueResetDays(Number(e.target.value))
+                      }
+                      className="mt-1 w-32 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setReissueModalDocType(null)}
+                className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-medium text-slate-700"
+              >
+                ยกเลิก
+              </button>
+              <button
+                type="submit"
+                disabled={reissueMutation.isPending}
+                className="rounded-lg bg-police-900 px-4 py-2 text-xs font-semibold text-white hover:bg-police-800 disabled:opacity-60"
+              >
+                {reissueMutation.isPending
+                  ? 'กำลังออกเอกสาร...'
+                  : 'ยืนยันออกฉบับปรับปรุง'}
+              </button>
+            </div>
+          </form>
+        </Modal>
 
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
           {fineCase.documents.length === 0 ? (
@@ -504,19 +722,25 @@ export function CaseTabsContent({
               <Camera className="h-4 w-4 text-police-700" />
               รูปภาพประกอบความผิด ({fineCase.evidences.length} รูป)
             </h2>
-            <button
-              type="button"
-              onClick={() => onSelectTab('evidences')}
-              className="text-xs font-semibold text-police-700 hover:underline"
-            >
-              {fineCase.evidences.length > 0
-                ? 'จัดการ / ดูภาพทั้งหมด'
-                : '+ เพิ่มรูปภาพหลักฐาน'}
-            </button>
+            {(fineCase.evidences.length > 0 || canModifyEvidence) && (
+              <button
+                type="button"
+                onClick={() => onSelectTab('evidences')}
+                className="text-xs font-semibold text-police-700 hover:underline"
+              >
+                {fineCase.evidences.length > 0
+                  ? canModifyEvidence
+                    ? 'จัดการ / ดูภาพทั้งหมด'
+                    : 'ดูภาพทั้งหมด'
+                  : '+ เพิ่มรูปภาพหลักฐาน'}
+              </button>
+            )}
           </div>
           {fineCase.evidences.length === 0 ? (
             <p className="mt-3 text-xs text-slate-500">
-              ยังไม่มีรูปภาพแนบในสำนวนนี้ สามารถคลิก &ldquo;+ เพิ่มรูปภาพหลักฐาน&rdquo; เพื่ออัปโหลดได้
+              {canModifyEvidence
+                ? 'ยังไม่มีรูปภาพแนบในสำนวนนี้ สามารถคลิก "+ เพิ่มรูปภาพหลักฐาน" เพื่ออัปโหลดได้'
+                : 'ยังไม่มีรูปภาพแนบในสำนวนนี้'}
             </p>
           ) : (
             <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -581,7 +805,7 @@ export function CaseTabsContent({
                   </p>
                 ) : (
                   <p className="mt-1 text-xs text-slate-600">
-                    หัวหน้างานจราจรสามารถอนุมัติแผนผ่อนชำระรายเดือนได้เมื่อผู้ถูกกล่าวหายื่นคำร้อง
+                    หัวหน้างานจราจรสามารถอนุมัติแผนผ่อนชำระรายเดือนได้ทั้งกรณีคำร้องออนไลน์และผู้ถูกกล่าวหามายื่นคำร้องที่สถานี (Walk-in) โดยวันครบกำหนดงวดสุดท้ายต้องไม่เกินอายุความ 1 ปี
                   </p>
                 )}
                 {fineCase.installmentDecisionNote && (
@@ -597,7 +821,20 @@ export function CaseTabsContent({
                   <button
                     type="button"
                     onClick={() => {
-                      setApprovedMonths(fineCase.installmentRequestMonths ?? 3);
+                      const maxByPresc = fineCase.prescriptionDueAt
+                        ? Math.floor(
+                            (new Date(fineCase.prescriptionDueAt).getTime() -
+                              Date.now()) /
+                              (30 * 86400000),
+                          )
+                        : 6;
+                      const maxAllowed = Math.min(6, Math.max(2, maxByPresc));
+                      setApprovedMonths(
+                        Math.min(
+                          maxAllowed,
+                          Math.max(2, fineCase.installmentRequestMonths ?? 3),
+                        ),
+                      );
                       setInstallmentDecision('APPROVED');
                       setDecisionNote('');
                       setInstallmentError(null);
@@ -613,9 +850,23 @@ export function CaseTabsContent({
         )}
 
         {fineCase.dismissReason && (
-          <section className="rounded-xl border border-teal-200 bg-teal-50/50 p-5">
-            <h2 className="text-sm font-semibold text-teal-900">
-              เหตุผลการสั่งยุติเรื่อง
+          <section
+            className={`rounded-xl border p-5 ${
+              fineCase.status === 'CANCELLED'
+                ? 'border-slate-300 bg-slate-50'
+                : 'border-teal-200 bg-teal-50/50'
+            }`}
+          >
+            <h2
+              className={`text-sm font-semibold ${
+                fineCase.status === 'CANCELLED'
+                  ? 'text-slate-800'
+                  : 'text-teal-900'
+              }`}
+            >
+              {fineCase.status === 'CANCELLED'
+                ? 'เหตุผลการยกเลิกสำนวนร่าง'
+                : 'เหตุผลการสั่งยุติเรื่อง'}
             </h2>
             <p className="mt-2 text-sm text-slate-800">
               {fineCase.dismissReason}
@@ -625,14 +876,34 @@ export function CaseTabsContent({
 
         {fineCase.prosecutorRefNo && (
           <section className="rounded-xl border border-rose-200 bg-rose-50/50 p-5">
-            <h2 className="text-sm font-semibold text-rose-900">
-              ข้อมูลการส่งสำนวนพนักงานอัยการ (เลขส่ง {fineCase.prosecutorRefNo})
-            </h2>
-            <p className="mt-2 text-sm text-slate-800">
-              {fineCase.prosecutorNotes}
-            </p>
-            <div className="mt-2 text-xs text-rose-700">
-              วันที่ส่งสำนวน: {formatThaiDateTime(fineCase.referredAt)}
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-semibold text-rose-900">
+                  ข้อมูลการส่งสำนวนพนักงานอัยการ (เลขส่ง {fineCase.prosecutorRefNo})
+                </h2>
+                <p className="mt-2 text-sm text-slate-800">
+                  {fineCase.prosecutorNotes}
+                </p>
+                <div className="mt-2 text-xs text-rose-700">
+                  วันที่ส่งสำนวน: {formatThaiDateTime(fineCase.referredAt)}
+                </div>
+              </div>
+              {(() => {
+                const pDoc = fineCase.documents.find(
+                  (d) => d.docType === 'PROSECUTION_SUMMARY',
+                );
+                if (!pDoc) return null;
+                return (
+                  <button
+                    type="button"
+                    onClick={() => onPreviewDoc(pDoc)}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-police-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-police-800"
+                  >
+                    <FileStack className="h-3.5 w-3.5" />
+                    พิมพ์ชุดสำนวนส่งอัยการ (PDF ๙ หน้า)
+                  </button>
+                );
+              })()}
             </div>
           </section>
         )}
@@ -724,7 +995,22 @@ export function CaseTabsContent({
             </div>
             <div className="space-y-1 pt-2 text-xs text-slate-500">
               <div>ครบกำหนดชี้แจง: {formatThaiDate(fineCase.explanationDueAt)}</div>
+              {fineCase.noticeDeliveredAt && (
+                <div className="text-sky-700">
+                  รับ พหน.1 (ป.133 ก.): {formatThaiDate(fineCase.noticeDeliveredAt)}
+                </div>
+              )}
               <div>ครบกำหนดชำระ: {formatThaiDate(fineCase.paymentDueAt)}</div>
+              {fineCase.orderDeliveredAt && (
+                <div className="text-sky-700">
+                  รับ พหน.2-1 (ป.133 ก.): {formatThaiDate(fineCase.orderDeliveredAt)}
+                </div>
+              )}
+              {fineCase.postalTrackingNo && (
+                <div className="font-mono text-[11px] text-slate-600">
+                  เลขไปรษณีย์: {fineCase.postalTrackingNo}
+                </div>
+              )}
               {fineCase.prescriptionDueAt && (() => {
                 const daysLeft = Math.ceil(
                   (new Date(fineCase.prescriptionDueAt).getTime() - Date.now()) /
@@ -733,6 +1019,7 @@ export function CaseTabsContent({
                 const isClosed =
                   fineCase.status === 'PAID_CLOSED' ||
                   fineCase.status === 'DISMISSED' ||
+                  fineCase.status === 'CANCELLED' ||
                   fineCase.status === 'REFERRED_PROSECUTOR';
                 const isUrgent = !isClosed && daysLeft <= 30;
                 return (
@@ -820,49 +1107,84 @@ export function CaseTabsContent({
               {installmentError}
             </div>
           )}
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => setInstallmentDecision('APPROVED')}
-              className={`rounded-lg border px-3 py-2 text-xs font-semibold ${
-                installmentDecision === 'APPROVED'
-                  ? 'border-emerald-600 bg-emerald-50 text-emerald-800'
-                  : 'border-slate-200 text-slate-600'
-              }`}
-            >
-              อนุมัติแผนผ่อนชำระ
-            </button>
-            <button
-              type="button"
-              onClick={() => setInstallmentDecision('REJECTED')}
-              className={`rounded-lg border px-3 py-2 text-xs font-semibold ${
-                installmentDecision === 'REJECTED'
-                  ? 'border-rose-600 bg-rose-50 text-rose-800'
-                  : 'border-slate-200 text-slate-600'
-              }`}
-            >
-              ไม่อนุมัติคำร้อง
-            </button>
-          </div>
-
-          {installmentDecision === 'APPROVED' && (
-            <div>
-              <label className="block text-xs font-medium text-slate-700">
-                จำนวนงวดที่อนุมัติ (รายเดือน 2–6 งวด)
-              </label>
-              <select
-                value={approvedMonths}
-                onChange={(e) => setApprovedMonths(Number(e.target.value))}
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+          {fineCase.installmentRequestStatus === 'PENDING' ? (
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setInstallmentDecision('APPROVED')}
+                className={`rounded-lg border px-3 py-2 text-xs font-semibold ${
+                  installmentDecision === 'APPROVED'
+                    ? 'border-emerald-600 bg-emerald-50 text-emerald-800'
+                    : 'border-slate-200 text-slate-600'
+                }`}
               >
-                {[2, 3, 4, 5, 6].map((m) => (
-                  <option key={m} value={m}>
-                    {m} งวด (งวดละประมาณ {formatCurrency(remainingFine / m)})
-                  </option>
-                ))}
-              </select>
+                อนุมัติแผนผ่อนชำระ
+              </button>
+              <button
+                type="button"
+                onClick={() => setInstallmentDecision('REJECTED')}
+                className={`rounded-lg border px-3 py-2 text-xs font-semibold ${
+                  installmentDecision === 'REJECTED'
+                    ? 'border-rose-600 bg-rose-50 text-rose-800'
+                    : 'border-slate-200 text-slate-600'
+                }`}
+              >
+                ไม่อนุมัติคำร้อง
+              </button>
+            </div>
+          ) : (
+            <div className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-police-900">
+              โหมดอนุมัติแผนผ่อนชำระแบบ Walk-in (ผู้ถูกกล่าวหามายื่นคำร้องที่สถานีตำรวจ)
             </div>
           )}
+
+          {installmentDecision === 'APPROVED' && (() => {
+            const maxMonthsByPrescription = fineCase.prescriptionDueAt
+              ? Math.floor(
+                  (new Date(fineCase.prescriptionDueAt).getTime() - Date.now()) /
+                    (30 * 86400000),
+                )
+              : 6;
+            const cappedMaxMonths = Math.min(6, Math.max(0, maxMonthsByPrescription));
+            const belowMinAmount = remainingFine < 500;
+            return (
+              <div className="space-y-2">
+                {belowMinAmount && (
+                  <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+                    ยอดค่าปรับคงค้างต่ำกว่า 500 บาท ({formatCurrency(remainingFine)}) ไม่เข้าเงื่อนไขการอนุมัติผ่อนชำระรายเดือน
+                  </div>
+                )}
+                {!belowMinAmount && cappedMaxMonths < 6 && (
+                  <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                    {cappedMaxMonths < 2
+                      ? `ไม่สามารถอนุมัติผ่อนชำระได้ เนื่องจากอายุความคดีครบกำหนดวันที่ ${formatThaiDate(fineCase.prescriptionDueAt)} (เหลือน้อยกว่า 60 วัน)`
+                      : `จำกัดจำนวนงวดสูงสุด ${cappedMaxMonths} งวด เพื่อไม่ให้งวดสุดท้ายเกินอายุความคดี 1 ปี (${formatThaiDate(fineCase.prescriptionDueAt)})`}
+                  </div>
+                )}
+                <div>
+                  <label className="block text-xs font-medium text-slate-700">
+                    จำนวนงวดที่อนุมัติ (รายเดือน 2–6 งวด)
+                  </label>
+                  <select
+                    value={approvedMonths}
+                    onChange={(e) => setApprovedMonths(Number(e.target.value))}
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  >
+                    {[2, 3, 4, 5, 6].map((m) => (
+                      <option
+                        key={m}
+                        value={m}
+                        disabled={m > cappedMaxMonths}
+                      >
+                        {m} งวด (งวดละประมาณ {formatCurrency(remainingFine / m)})
+                        {m > cappedMaxMonths ? ' — เกินอายุความ 1 ปี' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            );
+          })()}
 
           <div>
             <label className="block text-xs font-medium text-slate-700">
@@ -893,7 +1215,17 @@ export function CaseTabsContent({
             </button>
             <button
               type="submit"
-              disabled={installmentMutation.isPending}
+              disabled={
+                installmentMutation.isPending ||
+                (installmentDecision === 'APPROVED' &&
+                  (remainingFine < 500 ||
+                    (Boolean(fineCase.prescriptionDueAt) &&
+                      Math.floor(
+                        (new Date(fineCase.prescriptionDueAt!).getTime() -
+                          Date.now()) /
+                          (30 * 86400000),
+                      ) < 2)))
+              }
               className="rounded-lg bg-police-900 px-4 py-2 text-xs font-semibold text-white hover:bg-police-800 disabled:opacity-60"
             >
               {installmentMutation.isPending

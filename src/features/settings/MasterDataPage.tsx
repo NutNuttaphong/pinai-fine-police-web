@@ -7,18 +7,30 @@ import {
   StationDirectoryItem,
 } from '../../shared/types/domain';
 import { Modal } from '../../shared/components/Modal';
+import { TablePagination } from '../../shared/components/TablePagination';
 import { formatCurrency } from '../../shared/utils/format';
 import { useAuth } from '../auth/AuthContext';
 import { hasPermission } from '../../shared/constants/permissions';
+import { useToast } from '../../shared/components/ToastContext';
 
 export function MasterDataPage() {
   const { user } = useAuth();
+  const { showToast } = useToast();
   const canManageMasterData = hasPermission(user?.role, 'MASTER_DATA_MANAGE');
   const queryClient = useQueryClient();
   const [tab, setTab] = useState<'stations' | 'offenses'>('stations');
+  const [stationPage, setStationPage] = useState(1);
+  const [stationPageSize, setStationPageSize] = useState(10);
+  const [offensePage, setOffensePage] = useState(1);
+  const [offensePageSize, setOffensePageSize] = useState(10);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [modalError, setModalError] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{
+    kind: 'station' | 'offense';
+    id: string;
+    label: string;
+  } | null>(null);
 
   // Station modal state
   const [stationModalOpen, setStationModalOpen] = useState(false);
@@ -81,6 +93,7 @@ export function MasterDataPage() {
       setModalError(null);
       setErrorMsg(null);
       setFeedback('บันทึกข้อมูลสถานีตำรวจเรียบร้อยแล้ว');
+      showToast({ type: 'success', title: 'บันทึกข้อมูลสถานีตำรวจเรียบร้อยแล้ว' });
     },
     onError: (err) => {
       setModalError(err instanceof Error ? err.message : 'บันทึกไม่สำเร็จ');
@@ -94,10 +107,15 @@ export function MasterDataPage() {
       queryClient.invalidateQueries({ queryKey: ['master-data-stations'] });
       queryClient.invalidateQueries({ queryKey: ['police-stations'] });
       setErrorMsg(null);
+      setDeleteTarget(null);
       setFeedback('ลบสถานีตำรวจเรียบร้อยแล้ว');
+      showToast({ type: 'success', title: 'ลบสถานีตำรวจเรียบร้อยแล้ว' });
     },
     onError: (err) => {
-      setErrorMsg(err instanceof Error ? err.message : 'ลบไม่สำเร็จ');
+      const msg = err instanceof Error ? err.message : 'ลบไม่สำเร็จ';
+      setErrorMsg(msg);
+      setDeleteTarget(null);
+      showToast({ type: 'error', title: 'ไม่สามารถลบสถานีตำรวจได้', description: msg });
     },
   });
 
@@ -130,6 +148,10 @@ export function MasterDataPage() {
       setModalError(null);
       setErrorMsg(null);
       setFeedback('บันทึกข้อมูลฐานความผิดและอัตราค่าปรับเรียบร้อยแล้ว');
+      showToast({
+        type: 'success',
+        title: 'บันทึกข้อมูลฐานความผิดเรียบร้อยแล้ว',
+      });
     },
     onError: (err) => {
       setModalError(err instanceof Error ? err.message : 'บันทึกไม่สำเร็จ');
@@ -143,10 +165,15 @@ export function MasterDataPage() {
       queryClient.invalidateQueries({ queryKey: ['master-data-offenses-all'] });
       queryClient.invalidateQueries({ queryKey: ['offense-catalog'] });
       setErrorMsg(null);
+      setDeleteTarget(null);
       setFeedback('ลบฐานความผิดเรียบร้อยแล้ว');
+      showToast({ type: 'success', title: 'ลบฐานความผิดเรียบร้อยแล้ว' });
     },
     onError: (err) => {
-      setErrorMsg(err instanceof Error ? err.message : 'ลบไม่สำเร็จ');
+      const msg = err instanceof Error ? err.message : 'ลบไม่สำเร็จ';
+      setErrorMsg(msg);
+      setDeleteTarget(null);
+      showToast({ type: 'error', title: 'ไม่สามารถลบฐานความผิดได้', description: msg });
     },
   });
 
@@ -173,14 +200,17 @@ export function MasterDataPage() {
   return (
     <div className="space-y-5">
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-        <div>
-          <h1 className="flex items-center gap-2 text-xl font-bold text-police-900">
-            <Database className="h-6 w-6 text-police-700" />
-            จัดการข้อมูลหลัก (สถานีตำรวจและฐานความผิด)
-          </h1>
-          <p className="mt-1 text-sm text-slate-500">
-            กำหนดรายชื่อสถานีตำรวจต้นสังกัดและตารางฐานความผิดพร้อมอัตราค่าปรับมาตรฐานสำหรับทุกสถานี
-          </p>
+        <div className="flex items-center gap-3">
+          <div className="h-11 w-1.5 shrink-0 bg-police-900" />
+          <div>
+            <h1 className="flex items-center gap-2 text-xl font-bold text-black">
+              <Database className="h-5 w-5 text-police-900" />
+              จัดการข้อมูลหลัก (สถานีตำรวจและฐานความผิด)
+            </h1>
+            <p className="mt-0.5 text-sm text-slate-500">
+              กำหนดรายชื่อสถานีตำรวจต้นสังกัดและตารางฐานความผิดพร้อมอัตราค่าปรับมาตรฐานสำหรับทุกสถานี
+            </p>
+          </div>
         </div>
 
         <button
@@ -251,199 +281,289 @@ export function MasterDataPage() {
       </div>
 
       {tab === 'stations' ? (
-        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[780px] text-left text-sm">
-              <thead className="border-b border-slate-200 bg-slate-50/90 text-xs text-slate-600">
-                <tr>
-                  <th className="whitespace-nowrap px-5 py-3.5 font-semibold">
-                    รหัสสถานี
-                  </th>
-                  <th className="whitespace-nowrap px-4 py-3.5 font-semibold">
-                    ชื่อสถานีตำรวจ
-                  </th>
-                  <th className="whitespace-nowrap px-4 py-3.5 font-semibold">
-                    จังหวัด
-                  </th>
-                  <th className="whitespace-nowrap px-4 py-3.5 text-right font-semibold">
-                    เจ้าหน้าที่
-                  </th>
-                  <th className="whitespace-nowrap px-4 py-3.5 text-right font-semibold">
-                    สำนวน
-                  </th>
-                  <th className="whitespace-nowrap px-5 py-3.5 text-right font-semibold">
-                    จัดการ
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {stations?.map((st) => (
-                  <tr
-                    key={st.id}
-                    className="align-middle transition hover:bg-sky-50/35"
-                  >
-                    <td className="whitespace-nowrap px-5 py-3.5">
-                      <span className="inline-flex rounded-md bg-slate-100 px-2 py-0.5 font-mono text-xs font-semibold text-police-900">
-                        {st.code}
-                      </span>
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3.5 font-medium text-slate-900">
-                      {st.name}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3.5 text-slate-600">
-                      {st.province}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3.5 text-right font-medium tabular-nums text-slate-800">
-                      {st._count.users}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3.5 text-right font-medium tabular-nums text-slate-800">
-                      {st._count.cases}
-                    </td>
-                    <td className="whitespace-nowrap px-5 py-3.5 text-right">
-                      <div className="inline-flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setErrorMsg(null);
-                            setModalError(null);
-                            setEditingStation(st);
-                            setStationForm({
-                              code: st.code,
-                              name: st.name,
-                              province: st.province,
-                            });
-                            setStationModalOpen(true);
-                          }}
-                          className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition hover:border-police-700 hover:text-police-900"
+        (() => {
+          const allStations = stations ?? [];
+          const stationTotal = allStations.length;
+          const stationTotalPages = Math.max(
+            1,
+            Math.ceil(stationTotal / stationPageSize),
+          );
+          const safeStationPage = Math.min(stationPage, stationTotalPages);
+          const visibleStations = allStations.slice(
+            (safeStationPage - 1) * stationPageSize,
+            safeStationPage * stationPageSize,
+          );
+
+          return (
+            <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[780px] border-collapse text-left text-[13px]">
+                  <thead className="border-b border-slate-200 bg-slate-100/90 text-[11px] font-semibold tracking-wide text-slate-600">
+                    <tr>
+                      <th className="w-11 px-3 py-3 text-center">#</th>
+                      <th className="whitespace-nowrap px-4 py-3">รหัสสถานี</th>
+                      <th className="whitespace-nowrap px-4 py-3">
+                        ชื่อสถานีตำรวจ
+                      </th>
+                      <th className="whitespace-nowrap px-4 py-3">จังหวัด</th>
+                      <th className="whitespace-nowrap px-4 py-3 text-right">
+                        เจ้าหน้าที่
+                      </th>
+                      <th className="whitespace-nowrap px-4 py-3 text-right">
+                        สำนวน
+                      </th>
+                      <th className="whitespace-nowrap px-4 py-3 text-right">
+                        จัดการ
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {visibleStations.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={7}
+                          className="px-4 py-10 text-center text-sm text-slate-500"
                         >
-                          <Pencil className="h-3.5 w-3.5 shrink-0" />
-                          แก้ไข
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (window.confirm(`ยืนยันลบสถานี ${st.name}?`)) {
-                              deleteStationMutation.mutate(st.id);
-                            }
-                          }}
-                          className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-medium text-rose-700 transition hover:bg-rose-100"
-                        >
-                          <Trash2 className="h-3.5 w-3.5 shrink-0" />
-                          ลบ
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+                          ยังไม่มีข้อมูลสถานีตำรวจในระบบ
+                        </td>
+                      </tr>
+                    ) : (
+                      visibleStations.map((st, idx) => {
+                        const rowNo =
+                          (safeStationPage - 1) * stationPageSize + idx + 1;
+                        return (
+                          <tr
+                            key={st.id}
+                            className="align-middle odd:bg-white even:bg-slate-50/40 transition hover:bg-sky-50/55"
+                          >
+                            <td className="px-3 py-2.5 text-center text-xs font-medium tabular-nums text-slate-400">
+                              {rowNo}
+                            </td>
+                            <td className="whitespace-nowrap px-4 py-2.5">
+                              <span className="inline-flex rounded bg-slate-100 px-2 py-0.5 font-mono text-xs font-semibold text-police-900">
+                                {st.code}
+                              </span>
+                            </td>
+                            <td className="whitespace-nowrap px-4 py-2.5 font-medium text-slate-900">
+                              {st.name}
+                            </td>
+                            <td className="whitespace-nowrap px-4 py-2.5 text-slate-600">
+                              {st.province}
+                            </td>
+                            <td className="whitespace-nowrap px-4 py-2.5 text-right font-medium tabular-nums text-slate-800">
+                              {st._count.users}
+                            </td>
+                            <td className="whitespace-nowrap px-4 py-2.5 text-right font-medium tabular-nums text-slate-800">
+                              {st._count.cases}
+                            </td>
+                            <td className="whitespace-nowrap px-4 py-2.5 text-right">
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setErrorMsg(null);
+                                    setModalError(null);
+                                    setEditingStation(st);
+                                    setStationForm({
+                                      code: st.code,
+                                      name: st.name,
+                                      province: st.province,
+                                    });
+                                    setStationModalOpen(true);
+                                  }}
+                                  className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition hover:border-police-700 hover:text-police-900"
+                                >
+                                  <Pencil className="h-3.5 w-3.5 shrink-0" />
+                                  แก้ไข
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setDeleteTarget({
+                                      kind: 'station',
+                                      id: st.id,
+                                      label: `${st.code} — ${st.name}`,
+                                    })
+                                  }
+                                  className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-medium text-rose-700 transition hover:bg-rose-100"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5 shrink-0" />
+                                  ลบ
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+              <TablePagination
+                page={safeStationPage}
+                totalPages={stationTotalPages}
+                total={stationTotal}
+                pageSize={stationPageSize}
+                onPageChange={setStationPage}
+                onPageSizeChange={(nextSize) => {
+                  setStationPageSize(nextSize);
+                  setStationPage(1);
+                }}
+                itemLabel="สถานี"
+              />
+            </div>
+          );
+        })()
       ) : (
-        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[780px] text-left text-sm">
-              <thead className="border-b border-slate-200 bg-slate-50/90 text-xs text-slate-600">
-                <tr>
-                  <th className="whitespace-nowrap px-5 py-3.5 font-semibold">
-                    รหัส
-                  </th>
-                  <th className="whitespace-nowrap px-4 py-3.5 font-semibold">
-                    ฐานความผิด / มาตรากฎหมาย
-                  </th>
-                  <th className="whitespace-nowrap px-4 py-3.5 text-right font-semibold">
-                    อัตราค่าปรับมาตรฐาน
-                  </th>
-                  <th className="whitespace-nowrap px-4 py-3.5 font-semibold">
-                    สถานะ
-                  </th>
-                  <th className="whitespace-nowrap px-5 py-3.5 text-right font-semibold">
-                    จัดการ
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {offenses?.map((off) => (
-                  <tr
-                    key={off.id}
-                    className="align-middle transition hover:bg-sky-50/35"
-                  >
-                    <td className="whitespace-nowrap px-5 py-3.5">
-                      <span className="inline-flex rounded-md bg-slate-100 px-2 py-0.5 font-mono text-xs font-semibold text-police-900">
-                        {off.code}
-                      </span>
-                    </td>
-                    <td className="min-w-[260px] px-4 py-3.5">
-                      <div className="font-medium text-slate-900">
-                        {off.title}
-                      </div>
-                      <div className="mt-0.5 text-xs text-slate-500">
-                        {off.lawSection}
-                      </div>
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3.5 text-right font-semibold tabular-nums text-slate-900">
-                      {formatCurrency(off.defaultFine)}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3.5">
-                      <span
-                        className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-medium ${
-                          off.isActive
-                            ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                            : 'border-slate-200 bg-slate-100 text-slate-500'
-                        }`}
-                      >
-                        <span
-                          className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                            off.isActive ? 'bg-emerald-500' : 'bg-slate-400'
-                          }`}
-                        />
-                        {off.isActive ? 'ใช้งานอยู่' : 'ปิดใช้งาน'}
-                      </span>
-                    </td>
-                    <td className="whitespace-nowrap px-5 py-3.5 text-right">
-                      <div className="inline-flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setErrorMsg(null);
-                            setModalError(null);
-                            setEditingOffense(off);
-                            setOffenseForm({
-                              code: off.code,
-                              title: off.title,
-                              lawSection: off.lawSection,
-                              defaultFine: off.defaultFine,
-                              isActive: off.isActive,
-                            });
-                            setOffenseModalOpen(true);
-                          }}
-                          className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition hover:border-police-700 hover:text-police-900"
+        (() => {
+          const allOffenses = offenses ?? [];
+          const offenseTotal = allOffenses.length;
+          const offenseTotalPages = Math.max(
+            1,
+            Math.ceil(offenseTotal / offensePageSize),
+          );
+          const safeOffensePage = Math.min(offensePage, offenseTotalPages);
+          const visibleOffenses = allOffenses.slice(
+            (safeOffensePage - 1) * offensePageSize,
+            safeOffensePage * offensePageSize,
+          );
+
+          return (
+            <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[780px] border-collapse text-left text-[13px]">
+                  <thead className="border-b border-slate-200 bg-slate-100/90 text-[11px] font-semibold tracking-wide text-slate-600">
+                    <tr>
+                      <th className="w-11 px-3 py-3 text-center">#</th>
+                      <th className="whitespace-nowrap px-4 py-3">รหัส</th>
+                      <th className="whitespace-nowrap px-4 py-3">
+                        ฐานความผิด / มาตรากฎหมาย
+                      </th>
+                      <th className="whitespace-nowrap px-4 py-3 text-right">
+                        อัตราค่าปรับมาตรฐาน
+                      </th>
+                      <th className="whitespace-nowrap px-4 py-3">สถานะ</th>
+                      <th className="whitespace-nowrap px-4 py-3 text-right">
+                        จัดการ
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {visibleOffenses.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={6}
+                          className="px-4 py-10 text-center text-sm text-slate-500"
                         >
-                          <Pencil className="h-3.5 w-3.5 shrink-0" />
-                          แก้ไข
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (
-                              window.confirm(`ยืนยันลบฐานความผิด ${off.code}?`)
-                            ) {
-                              deleteOffenseMutation.mutate(off.id);
-                            }
-                          }}
-                          className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-medium text-rose-700 transition hover:bg-rose-100"
-                        >
-                          <Trash2 className="h-3.5 w-3.5 shrink-0" />
-                          ลบ
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+                          ยังไม่มีข้อมูลฐานความผิดในระบบ
+                        </td>
+                      </tr>
+                    ) : (
+                      visibleOffenses.map((off, idx) => {
+                        const rowNo =
+                          (safeOffensePage - 1) * offensePageSize + idx + 1;
+                        return (
+                          <tr
+                            key={off.id}
+                            className="align-middle odd:bg-white even:bg-slate-50/40 transition hover:bg-sky-50/55"
+                          >
+                            <td className="px-3 py-2.5 text-center text-xs font-medium tabular-nums text-slate-400">
+                              {rowNo}
+                            </td>
+                            <td className="whitespace-nowrap px-4 py-2.5">
+                              <span className="inline-flex rounded bg-slate-100 px-2 py-0.5 font-mono text-xs font-semibold text-police-900">
+                                {off.code}
+                              </span>
+                            </td>
+                            <td className="min-w-[260px] px-4 py-2.5">
+                              <div className="font-medium text-slate-900">
+                                {off.title}
+                              </div>
+                              <div className="mt-0.5 text-[11px] text-slate-500">
+                                {off.lawSection}
+                              </div>
+                            </td>
+                            <td className="whitespace-nowrap px-4 py-2.5 text-right font-semibold tabular-nums text-slate-900">
+                              {formatCurrency(off.defaultFine)}
+                            </td>
+                            <td className="whitespace-nowrap px-4 py-2.5">
+                              <span
+                                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-medium ${
+                                  off.isActive
+                                    ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                                    : 'border-slate-200 bg-slate-100 text-slate-500'
+                                }`}
+                              >
+                                <span
+                                  className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                                    off.isActive
+                                      ? 'bg-emerald-500'
+                                      : 'bg-slate-400'
+                                  }`}
+                                />
+                                {off.isActive ? 'ใช้งานอยู่' : 'ปิดใช้งาน'}
+                              </span>
+                            </td>
+                            <td className="whitespace-nowrap px-4 py-2.5 text-right">
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setErrorMsg(null);
+                                    setModalError(null);
+                                    setEditingOffense(off);
+                                    setOffenseForm({
+                                      code: off.code,
+                                      title: off.title,
+                                      lawSection: off.lawSection,
+                                      defaultFine: off.defaultFine,
+                                      isActive: off.isActive,
+                                    });
+                                    setOffenseModalOpen(true);
+                                  }}
+                                  className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition hover:border-police-700 hover:text-police-900"
+                                >
+                                  <Pencil className="h-3.5 w-3.5 shrink-0" />
+                                  แก้ไข
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setDeleteTarget({
+                                      kind: 'offense',
+                                      id: off.id,
+                                      label: `${off.code} — ${off.title}`,
+                                    })
+                                  }
+                                  className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-medium text-rose-700 transition hover:bg-rose-100"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5 shrink-0" />
+                                  ลบ
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+              <TablePagination
+                page={safeOffensePage}
+                totalPages={offenseTotalPages}
+                total={offenseTotal}
+                pageSize={offensePageSize}
+                onPageChange={setOffensePage}
+                onPageSizeChange={(nextSize) => {
+                  setOffensePageSize(nextSize);
+                  setOffensePage(1);
+                }}
+                itemLabel="ฐานความผิด"
+              />
+            </div>
+          );
+        })()
       )}
 
       {/* Station Modal */}
@@ -645,6 +765,51 @@ export function MasterDataPage() {
             </button>
           </div>
         </form>
+      </Modal>
+
+      {/* Styled Delete Confirmation Modal (replaces browser window.confirm) */}
+      <Modal
+        open={deleteTarget !== null}
+        onClose={() => setDeleteTarget(null)}
+        title={
+          deleteTarget?.kind === 'station'
+            ? 'ยืนยันการลบสถานีตำรวจ'
+            : 'ยืนยันการลบฐานความผิด'
+        }
+      >
+        {deleteTarget && (
+          <div className="space-y-4">
+            <p className="text-sm text-slate-700">
+              ต้องการลบข้อมูล <strong>{deleteTarget.label}</strong> ใช่หรือไม่?
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-medium text-slate-700"
+              >
+                ยกเลิก
+              </button>
+              <button
+                type="button"
+                disabled={
+                  deleteStationMutation.isPending ||
+                  deleteOffenseMutation.isPending
+                }
+                onClick={() => {
+                  if (deleteTarget.kind === 'station') {
+                    deleteStationMutation.mutate(deleteTarget.id);
+                  } else {
+                    deleteOffenseMutation.mutate(deleteTarget.id);
+                  }
+                }}
+                className="rounded-lg bg-rose-700 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-800 disabled:opacity-60"
+              >
+                ยืนยันการลบ
+              </button>
+            </div>
+          </div>
+        )}
       </Modal>
     </div>
   );

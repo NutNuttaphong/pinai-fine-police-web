@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { DocumentPreviewModal } from './DocumentPreviewModal';
 import { CaseDocument, FineCaseDetail } from '../../shared/types/domain';
 
@@ -117,18 +117,26 @@ describe('DocumentPreviewModal', () => {
     );
 
     expect(
-      screen.getByText(/ภาพถ่ายพยานหลักฐานประกอบการกระทำความผิด \(จำนวน 2 ภาพ\)/),
+      screen.getByText(
+        /ภาพถ่ายพยานหลักฐานประกอบการกระทำความผิด \(จำนวน ๒ ภาพ\)/,
+      ),
     ).toBeInTheDocument();
     expect(
       screen.getByAltText('ภาพจากกล้องตรวจจับความเร็ว 128 กม./ชม.'),
     ).toBeInTheDocument();
     expect(
-      screen.getByText('ภาพที่ 1: ภาพจากกล้องตรวจจับความเร็ว 128 กม./ชม.'),
+      screen.getByText('ภาพที่ ๑: ภาพจากกล้องตรวจจับความเร็ว ๑๒๘ กม./ชม.'),
     ).toBeInTheDocument();
     expect(screen.getByText(/จับภาพเมื่อ/)).toBeInTheDocument();
-    expect(screen.getByText('ภาพที่ 2')).toBeInTheDocument();
+    expect(screen.getByText('ภาพที่ ๒')).toBeInTheDocument();
     expect(screen.queryByText(/images\.jpg/)).not.toBeInTheDocument();
     expect(screen.getByText(/PFP-TEST-1234-ABCD/)).toBeInTheDocument();
+    // PHN_1 renders as official single-sheet Notice of Allegation (without prosecution referral pages)
+    expect(screen.getByText('แบบ พหน.๑')).toBeInTheDocument();
+    expect(
+      screen.getByText('หนังสือแจ้งข้อกล่าวหา (พหน.๑)'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('บัญชีสำนวนพินัย')).not.toBeInTheDocument();
   });
 
   it('reads immutable snapshot values from doc.payloadJson instead of mutable live case fields (POT-01)', () => {
@@ -153,9 +161,9 @@ describe('DocumentPreviewModal', () => {
       />,
     );
 
-    expect(screen.getAllByText(/500\.00/).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/กข 1111 เดิม/).length).toBeGreaterThan(0);
-    expect(screen.queryByText(/กข 9999 ใหม่/)).not.toBeInTheDocument();
+    expect(screen.getAllByText(/๕๐๐\.๐๐/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/กข ๑๑๑๑ เดิม/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/กข ๙๙๙๙ ใหม่/)).not.toBeInTheDocument();
   });
 
   it('renders PROSECUTION_SUMMARY addressed to the prosecutor with ref no and notes (POT-02)', () => {
@@ -184,9 +192,70 @@ describe('DocumentPreviewModal', () => {
     expect(
       screen.getByText('พนักงานอัยการผู้มีอำนาจดำเนินคดี'),
     ).toBeInTheDocument();
-    expect(screen.getAllByText('อส.2569/10101-0099').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('อส.๒๕๖๙/๑๐๑๐๑-๐๐๙๙').length).toBeGreaterThan(0);
     expect(
-      screen.getByText('ไม่ชำระค่าปรับภายใน 30 วัน ส่งอัยการฟ้องศาลตาม ม.23'),
+      screen.getByText('ไม่ชำระค่าปรับภายใน ๓๐ วัน ส่งอัยการฟ้องศาลตาม ม.๒๓'),
     ).toBeInTheDocument();
+
+    // Verify all 9 official Royal Thai Police dossier sections
+    expect(screen.getByText('พน. ๔-๑')).toBeInTheDocument();
+    expect(screen.getByText('รายละเอียดสำนวนคดีพินัย')).toBeInTheDocument();
+    expect(screen.getByText('สำเนาใบสั่งเจ้าพนักงานจราจร')).toBeInTheDocument();
+    expect(screen.getByText('ภาพถ่ายการกระทำผิด')).toBeInTheDocument();
+    expect(
+      screen.getByText('ข้อมูลทะเบียนราษฎรกรมการปกครอง'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('หนังสือแจ้งการไม่ปฏิบัติตามใบสั่ง'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('สำเนาใบตอบรับ บริษัท ไปรษณีย์ไทย จำกัด'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('บัญชีสำนวนพินัย')).toBeInTheDocument();
+    expect(screen.getByText(/๙ หน้า A4/)).toBeInTheDocument();
+
+    // Toggling annex forms switches from 9 pages to 7 pages
+    const annexCheckbox = screen.getByRole('checkbox');
+    fireEvent.click(annexCheckbox);
+    expect(screen.getByText(/๗ หน้า A4/)).toBeInTheDocument();
+    expect(
+      screen.queryByText('ข้อมูลทะเบียนราษฎรกรมการปกครอง'),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText('สำเนาใบตอบรับ บริษัท ไปรษณีย์ไทย จำกัด'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('gracefully supports cases with zero attached evidence photos in both PHN_1 and PROSECUTION_SUMMARY', () => {
+    const noPhotoCase: FineCaseDetail = {
+      ...sampleCase,
+      evidences: [],
+    };
+    const prosecutionDoc: CaseDocument = {
+      ...sampleDoc,
+      docType: 'PROSECUTION_SUMMARY',
+      docNumber: 'อส-2569-10101-0002',
+      version: 1,
+      payloadJson: JSON.stringify({
+        prosecutorRefNo: 'อส.2569/10101-0100',
+        prosecutorNotes: 'ใบสั่งซึ่งหน้า ไม่มีภาพถ่ายแนบ',
+      }),
+    };
+
+    render(
+      <DocumentPreviewModal
+        open
+        onClose={vi.fn()}
+        fineCase={noPhotoCase}
+        doc={prosecutionDoc}
+      />,
+    );
+
+    // Omits the blank photo sheet (8 pages instead of 9) and notes no photos in TOC
+    expect(screen.getByText(/๘ หน้า A4/)).toBeInTheDocument();
+    expect(screen.getByText('(สำนวนไม่มีภาพถ่ายแนบ)')).toBeInTheDocument();
+    expect(
+      screen.queryByText('ไม่มีภาพถ่ายพยานหลักฐานแนบในสำนวนนี้'),
+    ).not.toBeInTheDocument();
   });
 });

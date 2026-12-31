@@ -1,9 +1,11 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { CheckCircle2, Search, Shield, XCircle } from 'lucide-react';
+import { CheckCircle2, Search, XCircle } from 'lucide-react';
 import { VerifiedDocumentResponse } from '../../shared/types/domain';
 import { DOCUMENT_TYPE_LABELS } from '../../shared/constants/domain';
 import { StatusBadge } from '../../shared/components/StatusBadge';
+import { RtpThemeBackdrop } from '../../shared/components/RtpThemeBackdrop';
+import { RtpEmblem } from '../../shared/components/RtpEmblem';
 import { formatCurrency, formatThaiDateTime } from '../../shared/utils/format';
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || '/api/v1';
@@ -50,40 +52,41 @@ export function VerifyDocumentPage() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 px-4 py-10">
+    <div className="relative min-h-screen overflow-x-clip px-4 py-10">
+      <RtpThemeBackdrop />
       <div className="mx-auto max-w-xl space-y-6">
-        <div className="text-center">
-          <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-police-900 text-gold-400">
-            <Shield className="h-8 w-8" />
+        <div className="rtp-card-shadow rounded-[5px] border border-slate-200 bg-white p-6">
+          <div className="flex items-center gap-4">
+            <div className="h-14 w-2 shrink-0 bg-police-900" />
+            <div className="flex-1">
+              <h1 className="text-xl font-bold text-black">
+                ตรวจสอบความถูกต้องของเอกสารพินัยจราจร
+              </h1>
+              <p className="mt-0.5 text-xs text-slate-600">
+                สแกน QR Code หรือกรอกรหัสยืนยันบนเอกสาร พหน.1 / พหน.2-1 หรือใบเสร็จรับเงิน (RCP-...)
+              </p>
+            </div>
+            <RtpEmblem className="hidden h-14 w-14 shrink-0 sm:block" variant="silver" />
           </div>
-          <h1 className="text-xl font-bold text-police-900">
-            ตรวจสอบความถูกต้องของเอกสารพินัยจราจร
-          </h1>
-          <p className="mt-1 text-xs text-slate-500">
-            สแกน QR Code หรือกรอกรหัสยืนยันบนเอกสาร พหน.1 / พหน.2-1 หรือใบเสร็จรับเงิน (RCP-...) เพื่อตรวจสอบฉบับจริง
-          </p>
-        </div>
 
-        <form
-          onSubmit={handleSubmit}
-          className="flex gap-2 rounded-xl border border-slate-200 bg-white p-4 shadow-xs"
-        >
-          <input
-            type="text"
-            value={inputCode}
-            onChange={(e) => setInputCode(e.target.value.toUpperCase())}
-            placeholder="กรอกรหัส เช่น PFP-2569-0001-SEED"
-            className="flex-1 rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm"
-          />
-          <button
-            type="submit"
-            disabled={loading}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-police-900 px-4 py-2 text-sm font-semibold text-white hover:bg-police-800"
-          >
-            <Search className="h-4 w-4" />
-            ตรวจสอบ
-          </button>
-        </form>
+          <form onSubmit={handleSubmit} className="mt-5 flex gap-2">
+            <input
+              type="text"
+              value={inputCode}
+              onChange={(e) => setInputCode(e.target.value.toUpperCase())}
+              placeholder="กรอกรหัส เช่น PFP-2569-0001-SEED"
+              className="flex-1 rounded-[5px] border border-[#cfcfcf] px-3 py-2 font-mono text-sm text-police-950 focus:border-police-900 focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={loading}
+              className="inline-flex items-center gap-1.5 rounded-[5px] bg-police-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-police-950"
+            >
+              <Search className="h-4 w-4" />
+              ตรวจสอบ
+            </button>
+          </form>
+        </div>
 
         {loading && (
           <div className="rounded-xl bg-white p-8 text-center text-sm text-slate-500">
@@ -116,6 +119,13 @@ export function VerifyDocumentPage() {
                 </div>
               </div>
             </div>
+
+            {result.hasNewerVersion && result.latestVersion && (
+              <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
+                <strong>หมายเหตุ:</strong> เอกสารฉบับนี้เป็นฉบับที่ {result.version} — ปัจจุบันมีการออกเอกสารฉบับปรับปรุงล่าสุดคือ{' '}
+                <strong>ฉบับที่ {result.latestVersion}</strong> แล้ว
+              </div>
+            )}
 
             <dl className="mt-4 grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
               <div>
