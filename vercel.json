@@ -1,6 +1,10 @@
 {
   "rewrites": [
     {
+      "source": "/api/:path*",
+      "destination": "https://pinai-fine-police-api-production.up.railway.app/api/:path*"
+    },
+    {
       "source": "/favicon.ico",
       "destination": "/rtp-logo.png"
     },
