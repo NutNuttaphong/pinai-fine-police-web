@@ -72,7 +72,8 @@ function CitizenEvidencePhoto({
   }
   return <img src={src} alt={alt} className="h-full w-full object-cover" />;
 }
-const SHOW_CITIZEN_DEMO = import.meta.env.DEV;
+const SHOW_CITIZEN_DEMO =
+  import.meta.env.DEV || import.meta.env.VITE_ENABLE_DEMO_ACCOUNTS === 'true';
 
 const CITIZEN_STEPS = [
   { key: 'notice', label: '1. แจ้งข้อกล่าวหา' },

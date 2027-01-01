@@ -5,7 +5,8 @@ import { useAuth } from './AuthContext';
 import { RtpThemeBackdrop } from '../../shared/components/RtpThemeBackdrop';
 import { RtpEmblem } from '../../shared/components/RtpEmblem';
 
-const SHOW_DEMO_ACCOUNTS = import.meta.env.DEV;
+const SHOW_DEMO_ACCOUNTS =
+  import.meta.env.DEV || import.meta.env.VITE_ENABLE_DEMO_ACCOUNTS === 'true';
 
 const DEMO_ACCOUNTS = SHOW_DEMO_ACCOUNTS
   ? [
