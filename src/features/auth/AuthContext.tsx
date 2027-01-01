@@ -24,6 +24,27 @@ interface AuthContextValue {
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
+const SESSION_HINT_KEY = 'pfp_session_hint';
+
+function hasSessionHint(): boolean {
+  try {
+    return window.localStorage.getItem(SESSION_HINT_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function setSessionHint(active: boolean): void {
+  try {
+    if (active) {
+      window.localStorage.setItem(SESSION_HINT_KEY, '1');
+    } else {
+      window.localStorage.removeItem(SESSION_HINT_KEY);
+    }
+  } catch {
+    // Ignore storage restriction errors in private browsing
+  }
+}
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
@@ -31,6 +52,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   const clearSessionState = useCallback(() => {
+    setSessionHint(false);
     setStoredToken(null);
     setUser(null);
     queryClient.clear();
@@ -46,10 +68,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async function restoreSession() {
       try {
         let token = getStoredToken();
-        if (!token) {
+        if (!token && hasSessionHint()) {
           token = await refreshAccessToken();
         }
         if (!token) {
+          setSessionHint(false);
           return;
         }
         const profile = await apiFetch<UserProfile>('/auth/me');
@@ -57,6 +80,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setUser(profile);
         }
       } catch {
+        setSessionHint(false);
         setStoredToken(null);
         if (!cancelled) {
           setUser(null);
@@ -83,6 +107,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           body: JSON.stringify({ officerCode, password }),
         },
       );
+      setSessionHint(true);
       setStoredToken(res.accessToken);
       setUser(res.user);
     },
@@ -91,6 +116,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(() => {
     void apiFetch('/auth/logout', { method: 'POST' }).catch(() => {});
+    setSessionHint(false);
     setStoredToken(null);
     setUser(null);
     queryClient.clear();
