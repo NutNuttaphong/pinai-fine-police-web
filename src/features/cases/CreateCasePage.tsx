@@ -200,7 +200,7 @@ export function CreateCasePage() {
             },
           );
         } catch (err) {
-          warnings.push(
+          warnings.push( 
             `ยังไม่ได้ออก พหน.1 (${err instanceof Error ? err.message : 'กรุณากดออก พหน.1 ในหน้าสำนวน'})`,
           );
         }
