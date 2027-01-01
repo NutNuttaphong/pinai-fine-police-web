@@ -1,0 +1,12 @@
+{
+  "rewrites": [
+    {
+      "source": "/favicon.ico",
+      "destination": "/rtp-logo.png"
+    },
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
+    }
+  ]
+}
